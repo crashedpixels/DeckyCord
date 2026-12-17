@@ -1,0 +1,59 @@
+name: Build & Package DeckyCord
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install system build deps for voice sidecar
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build standalone voice sidecar
+        run: |
+          cd voice-sidecar
+          cargo build --release
+          mkdir -p ../bin
+          cp target/release/deckycord-voice ../bin/deckycord-voice
+          chmod +x ../bin/deckycord-voice
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile || pnpm install
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Build frontend
+        run: pnpm run build
+
+      - name: Package Decky Loader ZIP
+        run: |
+          mkdir -p out/DeckyCord/bin
+          cp -r plugin.json package.json main.py dist LICENSE README.md out/DeckyCord/
+          cp bin/deckycord-voice out/DeckyCord/bin/
+          cd out && zip -r ../DeckyCord-installable.zip DeckyCord
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeckyCord-installable
+          path: DeckyCord-installable.zip

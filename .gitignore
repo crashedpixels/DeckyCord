@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+__pycache__/
+*.py[cod]
+*$py.class
+*.zip
+.DS_Store
+*.log
+settings.json
+voice-sidecar/target/
+bin/

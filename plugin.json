@@ -1,0 +1,11 @@
+{
+  "name": "DeckyCord",
+  "author": "DeckyCord",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["discord", "chat", "voice", "communication", "social"],
+    "description": "Access Discord text and voice channels directly from the SteamOS / Big Picture Quick Access Menu.",
+    "image": "https://raw.githubusercontent.com/SteamDeckHomebrew/decky-plugin-template/main/assets/plugin.png"
+  }
+}

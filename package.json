@@ -1,0 +1,40 @@
+{
+  "name": "deckycord",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Discord text and voice channel integration for SteamOS / Big Picture via Decky Loader.",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "rollup -c",
+    "watch": "rollup -c -w",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "decky",
+    "steam-deck",
+    "steamos",
+    "discord",
+    "plugin"
+  ],
+  "author": "DeckyCord",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "@decky/rollup": "^1.0.2",
+    "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.2.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "rollup": "^4.9.0",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "@decky/api": "^1.0.6",
+    "@decky/ui": "^4.11.1",
+    "qrcode.react": "^4.1.0",
+    "react-icons": "^5.0.1"
+  },
+  "peerDependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  }
+}
