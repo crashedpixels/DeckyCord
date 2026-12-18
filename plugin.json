@@ -4,8 +4,13 @@
   "flags": [],
   "api_version": 1,
   "publish": {
-    "tags": ["discord", "chat", "voice", "communication", "social"],
-    "description": "Access Discord text and voice channels directly from the SteamOS / Big Picture Quick Access Menu.",
+    "tags": [
+      "discord",
+      "voice",
+      "communication",
+      "social"
+    ],
+    "description": "Control the official Discord app from the Steam Quick Access Menu: voice channels, mute/deafen, audio devices, channel previews and notifications - works in Game Mode.",
     "image": "https://raw.githubusercontent.com/SteamDeckHomebrew/decky-plugin-template/main/assets/plugin.png"
   }
 }

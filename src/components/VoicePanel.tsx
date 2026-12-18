@@ -1,137 +1,71 @@
 import { FC } from "react";
-import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
+import { ButtonItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
 import { toaster } from "@decky/api";
-import {
-  FaHeadphones,
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPhoneSlash,
-  FaVolumeMute,
-} from "react-icons/fa";
-import { leaveVoiceChannel, setVoiceState } from "../api";
-import type { ActiveVoiceState, VoiceParticipant } from "../types";
+import { FaMicrophoneSlash, FaPhoneSlash, FaVolumeMute } from "react-icons/fa";
+import { leaveVoice, setVoiceSettings } from "../api";
+import type { DeckyCordStatus } from "../types";
 
-interface VoicePanelProps {
-  activeVoice: ActiveVoiceState;
-  participants: VoiceParticipant[];
-}
+const report = (res: { ok: boolean; error?: string }) => {
+  if (!res.ok) toaster.toast({ title: "DeckyCord", body: res.error || "Discord did not accept that." });
+};
 
-export const VoicePanel: FC<VoicePanelProps> = ({
-  activeVoice,
-  participants,
-}) => {
-  const inVoice = Boolean(activeVoice.channel_id);
-
-  const channelParticipants = inVoice
-    ? participants.filter((p) => p.channel_id === activeVoice.channel_id)
-    : [];
-
-  const toggleMute = async () => {
-    await setVoiceState(!activeVoice.self_mute, activeVoice.self_deaf);
-  };
-
-  const toggleDeaf = async () => {
-    const nextDeaf = !activeVoice.self_deaf;
-    await setVoiceState(nextDeaf ? true : activeVoice.self_mute, nextDeaf);
-  };
-
-  const handleLeave = async () => {
-    await leaveVoiceChannel();
-    toaster.toast({
-      title: "DeckyCord",
-      body: "Disconnected from voice channel.",
-    });
-  };
-
-  if (!inVoice) {
-    return null;
-  }
-
+export const VoicePanel: FC<{ status: DeckyCordStatus }> = ({ status }) => {
+  const vs = status.voice_settings;
+  const vc = status.voice_channel;
   return (
-    <PanelSection title="Active Voice">
-      <PanelSectionRow>
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "4px",
-            padding: "4px 0",
-          }}
-        >
-          <div style={{ fontSize: "13px", fontWeight: 700, color: "#4ade80" }}>
-            Connected: {activeVoice.channel_name || activeVoice.channel_id}
-          </div>
-          {channelParticipants.length > 0 ? (
-            <div style={{ fontSize: "12px", color: "#cbd5e1", marginTop: "4px" }}>
-              {channelParticipants.map((p) => (
-                <div
-                  key={p.user_id}
+    <PanelSection title={vc ? `Voice: ${vc.name}` : "Voice"}>
+      {vc && (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", lineHeight: "20px" }}>
+            {status.voice_connection && status.voice_connection !== "VOICE_CONNECTED" && (
+              <div style={{ opacity: 0.7 }}>{status.voice_connection.replace(/_/g, " ").toLowerCase()}</div>
+            )}
+            {vc.participants.length === 0 && <div style={{ opacity: 0.7 }}>No one else here</div>}
+            {vc.participants.map((p) => (
+              <div key={p.user_id} style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <span
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "2px 0",
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    background: p.speaking ? "#3ba55d" : "#4f545c",
+                    flexShrink: 0,
                   }}
-                >
-                  <span>• {p.username}</span>
-                  {(p.self_mute || p.mute) && (
-                    <FaMicrophoneSlash color="#f87171" size={11} />
-                  )}
-                  {(p.self_deaf || p.deaf) && (
-                    <FaVolumeMute color="#f87171" size={11} />
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ fontSize: "11px", color: "#9ba3b0" }}>
-              No other participants visible.
-            </div>
-          )}
-        </div>
-      </PanelSectionRow>
-
+                />
+                <span style={{ flexGrow: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {p.username}
+                </span>
+                {(p.self_mute || p.mute) && <FaMicrophoneSlash size={11} />}
+                {(p.self_deaf || p.deaf) && <FaVolumeMute size={11} />}
+              </div>
+            ))}
+          </div>
+        </PanelSectionRow>
+      )}
       <PanelSectionRow>
-        <ButtonItem
-          layout="below"
-          onClick={toggleMute}
-          icon={
-            activeVoice.self_mute ? (
-              <FaMicrophoneSlash color="#f87171" />
-            ) : (
-              <FaMicrophone color="#4ade80" />
-            )
-          }
-        >
-          {activeVoice.self_mute ? "Unmute Mic" : "Mute Mic"}
-        </ButtonItem>
+        <ToggleField
+          label="Mute microphone"
+          checked={Boolean(vs?.mute)}
+          disabled={!vs}
+          onChange={async (v) => report(await setVoiceSettings({ mute: v }))}
+        />
       </PanelSectionRow>
-
       <PanelSectionRow>
-        <ButtonItem
-          layout="below"
-          onClick={toggleDeaf}
-          icon={
-            activeVoice.self_deaf ? (
-              <FaVolumeMute color="#f87171" />
-            ) : (
-              <FaHeadphones color="#60a5fa" />
-            )
-          }
-        >
-          {activeVoice.self_deaf ? "Undeafen" : "Deafen"}
-        </ButtonItem>
+        <ToggleField
+          label="Deafen"
+          checked={Boolean(vs?.deaf)}
+          disabled={!vs}
+          onChange={async (v) => report(await setVoiceSettings({ deaf: v }))}
+        />
       </PanelSectionRow>
-
-      <PanelSectionRow>
-        <ButtonItem
-          layout="below"
-          onClick={handleLeave}
-          icon={<FaPhoneSlash color="#ef4444" />}
-        >
-          Leave Voice Channel
-        </ButtonItem>
-      </PanelSectionRow>
+      {vc && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={async () => report(await leaveVoice())}>
+            <FaPhoneSlash style={{ marginRight: 8 }} />
+            Leave voice channel
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
     </PanelSection>
   );
 };

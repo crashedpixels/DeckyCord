@@ -26,19 +26,6 @@ jobs:
           node-version: 20
           cache: pnpm
 
-      - name: Install system build deps for voice sidecar
-        run: sudo apt-get update && sudo apt-get install -y cmake build-essential pkg-config
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Build standalone voice sidecar
-        run: |
-          cd voice-sidecar
-          cargo build --release --locked
-          mkdir -p ../bin
-          cp target/release/deckycord-voice ../bin/deckycord-voice
-          chmod +x ../bin/deckycord-voice
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -59,9 +46,8 @@ jobs:
 
       - name: Package Decky Loader ZIP
         run: |
-          mkdir -p out/DeckyCord/bin
+          mkdir -p out/DeckyCord
           cp -r plugin.json package.json main.py dist LICENSE README.md out/DeckyCord/
-          cp bin/deckycord-voice out/DeckyCord/bin/
           cd out && zip -r ../DeckyCord-installable.zip DeckyCord
 
       - name: Upload ZIP artifact
