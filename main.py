@@ -12,6 +12,7 @@ import asyncio
 import json
 import os
 import shutil
+import ssl
 import struct
 import subprocess
 import time
@@ -44,6 +45,27 @@ class RpcError(Exception):
     def __init__(self, message: str, code: Optional[int] = None) -> None:
         super().__init__(message)
         self.code = code
+
+
+class AuthError(RpcError):
+    """Sign-in failed in a way retrying won't fix; wait for the user."""
+
+
+def build_ssl_context() -> ssl.SSLContext:
+    """Decky's bundled Python often can't find the system CA store."""
+    for ca_path in (
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+    ):
+        if os.path.exists(ca_path):
+            return ssl.create_default_context(cafile=ca_path)
+    try:
+        import certifi  # type: ignore
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
 
 
 # ----------------------------------------------------------------------
@@ -496,6 +518,12 @@ class Plugin:
                 await self._set_state("connecting", "Discord connection lost. Reconnecting...")
             except asyncio.CancelledError:
                 raise
+            except AuthError as exc:
+                decky.logger.error(f"Sign-in failed: {exc}")
+                await self._set_state("error", f"{exc} - fix it in Settings, then press Reconnect.")
+                await self._close_ipc()
+                await self._wait(3600)
+                continue
             except RpcError as exc:
                 decky.logger.error(f"Discord RPC error: {exc} (code {exc.code})")
                 await self._set_state("error", self._explain_rpc_error(exc))
@@ -544,7 +572,10 @@ class Plugin:
 
     def _session(self) -> aiohttp.ClientSession:
         if not self._http or self._http.closed:
-            self._http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15))
+            self._http = aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(ssl=build_ssl_context()),
+                timeout=aiohttp.ClientTimeout(total=15),
+            )
         return self._http
 
     async def _token_request(self, form: Dict[str, str]) -> Dict[str, Any]:
@@ -552,12 +583,26 @@ class Plugin:
             "client_id": str(self.settings["client_id"]),
             "client_secret": str(self.settings["client_secret"]),
         }
-        async with self._session().post(DISCORD_TOKEN_URL, data={**base, **form}) as resp:
-            data = await resp.json(content_type=None)
-            if resp.status != 200 or not isinstance(data, dict) or "access_token" not in data:
-                detail = data.get("error_description") or data.get("error") if isinstance(data, dict) else resp.status
-                raise RpcError(f"Token exchange failed: {detail}")
-            return data
+        decky.logger.info(f"Requesting token ({form.get('grant_type')})")
+        try:
+            async with self._session().post(DISCORD_TOKEN_URL, data={**base, **form}) as resp:
+                text = await resp.text()
+                try:
+                    data = json.loads(text) if text else {}
+                except json.JSONDecodeError:
+                    data = {}
+                if resp.status != 200 or not isinstance(data, dict) or "access_token" not in data:
+                    detail = (
+                        (data.get("error_description") or data.get("error"))
+                        if isinstance(data, dict) and data
+                        else None
+                    ) or f"HTTP {resp.status} {text[:120]}"
+                    decky.logger.error(f"Token request failed: HTTP {resp.status} {text[:300]}")
+                    raise AuthError(f"Discord sign-in failed: {detail}")
+                return data
+        except (aiohttp.ClientError, asyncio.TimeoutError, ssl.SSLError, OSError) as exc:
+            decky.logger.error(f"Token request could not reach Discord: {exc!r}")
+            raise AuthError(f"Could not reach discord.com to finish sign-in: {exc}")
 
     def _store_tokens(self, data: Dict[str, Any]) -> None:
         self.settings["access_token"] = data["access_token"]
@@ -584,7 +629,9 @@ class Plugin:
                 )
                 await self._send_authenticate(ipc)
                 return
-            except RpcError as exc:
+            except AuthError as exc:
+                if "reach discord.com" in str(exc):
+                    raise  # network problem: keep the refresh token and show the error
                 decky.logger.info(f"Refresh failed, asking for authorization again: {exc}")
                 self._clear_tokens()
         # 3. One-time authorization prompt inside the Discord client
@@ -598,20 +645,27 @@ class Plugin:
             timeout=300,
         )
         code = (result or {}).get("code")
+        decky.logger.info("Discord authorization approved; exchanging code")
         if not code:
             raise RpcError("Discord did not return an authorization code.")
         form = {"grant_type": "authorization_code", "code": code}
         try:
             tokens = await self._token_request({**form, "redirect_uri": self.settings.get("redirect_uri") or "http://localhost"})
-        except RpcError as exc:
-            if "redirect" not in str(exc).lower():
+        except AuthError as exc:
+            low = str(exc).lower()
+            if "redirect" not in low and "invalid_grant" not in low:
                 raise
+            decky.logger.info("Retrying token exchange without redirect_uri")
             tokens = await self._token_request(form)
         self._store_tokens(tokens)
         await self._send_authenticate(ipc)
 
     async def _send_authenticate(self, ipc: DiscordIPC) -> None:
-        data = await ipc.command("AUTHENTICATE", {"access_token": self.settings["access_token"]})
+        try:
+            data = await ipc.command("AUTHENTICATE", {"access_token": self.settings["access_token"]})
+        except RpcError as exc:
+            decky.logger.error(f"AUTHENTICATE failed: {exc} (code {exc.code})")
+            raise
         user = (data or {}).get("user") or {}
         self._user = {
             "id": user.get("id"),

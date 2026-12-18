@@ -145,10 +145,13 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         # Fake OAuth token endpoint
         self.token_requests = []
+        self.token_error = None
 
         async def token(request):
             form = dict(await request.post())
             self.token_requests.append(form)
+            if self.token_error:
+                return web.json_response(self.token_error, status=400)
             tok = f"access-{len(self.token_requests)}"
             self.discord.valid_tokens.add(tok)
             return web.json_response({"access_token": tok, "refresh_token": "refresh-1", "expires_in": 604800})
@@ -190,6 +193,42 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.load(f)["refresh_token"], "refresh-1")
         self.assertIn(("SUBSCRIBE", "NOTIFICATION_CREATE", None), self.discord.subs)
         self.assertFalse(self.p._voice_settings["mute"])
+
+    async def _wait_state(self, state):
+        for _ in range(100):
+            if self.p._state == state:
+                return
+            await asyncio.sleep(0.05)
+        self.fail(f"state is {self.p._state}: {self.p._message}")
+
+    async def test_token_error_is_shown_and_not_retried(self):
+        self.token_error = {"error": "invalid_client", "error_description": "Invalid client secret"}
+        self.p._conn_task = asyncio.create_task(self.p._connection_loop())
+        await self._wait_state("error")
+        await asyncio.sleep(0.5)
+        self.assertIn("Invalid client secret", self.p._message)
+        self.assertEqual(self.discord.authorize_calls, 1)  # no prompt loop
+
+    async def test_redirect_error_retries_without_redirect_uri(self):
+        calls = {"n": 0}
+        orig = self.p._token_request
+
+        async def flaky(form):
+            calls["n"] += 1
+            if "redirect_uri" in form:
+                raise main.AuthError('Discord sign-in failed: Invalid "redirect_uri" in request.')
+            return await orig(form)
+
+        self.p._token_request = flaky
+        await self._connect()
+        self.assertEqual(calls["n"], 2)
+        self.assertNotIn("redirect_uri", self.token_requests[0])
+
+    async def test_unreachable_discord_is_reported(self):
+        main.DISCORD_TOKEN_URL = "http://127.0.0.1:9/token"
+        self.p._conn_task = asyncio.create_task(self.p._connection_loop())
+        await self._wait_state("error")
+        self.assertIn("Could not reach discord.com", self.p._message)
 
     async def test_saved_token_skips_prompt(self):
         self.discord.valid_tokens.add("saved")
@@ -292,6 +331,15 @@ class ArchFixTests(unittest.IsolatedAsyncioTestCase):
 
     def test_defaults_to_native_discord(self):
         self.assertEqual(main.DEFAULT_SETTINGS["discord_app"], "native")
+
+
+class SslTests(unittest.TestCase):
+    def test_ssl_context_uses_system_store(self):
+        import ssl
+        ctx = main.build_ssl_context()
+        self.assertIsInstance(ctx, ssl.SSLContext)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertGreater(len(ctx.get_ca_certs()) + ctx.cert_store_stats()["x509_ca"], 0)
 
 
 class SocketDiscoveryTests(unittest.TestCase):
