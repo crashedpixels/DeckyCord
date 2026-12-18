@@ -132,7 +132,7 @@ class FakeDiscord:
         if cmd == "GET_CHANNEL":
             return {"id": args["channel_id"], "name": "general", "messages": [
                 {"id": "m2", "content": "second", "timestamp": "2026-01-01T10:01:00", "author": {"id": "u2", "username": "friend"}},
-                {"id": "m1", "content": "first", "timestamp": "2026-01-01T10:00:00", "author": {"id": "u2", "username": "friend"}, "nick": "Fr"},
+                {"id": "m1", "content": "first", "timestamp": "2026-01-01T10:00:00", "author": {"id": "u2", "username": "friend"}, "nick": "Fr", "author_color": "#e91e63"},
             ]}, None
         if cmd == "SELECT_TEXT_CHANNEL":
             self.selected_text = args.get("channel_id")
@@ -267,6 +267,8 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         o = await self.p.open_channel("c1")
         self.assertEqual([m["content"] for m in o["messages"]], ["first", "second"])
         self.assertEqual(o["messages"][0]["author_name"], "Fr")
+        self.assertEqual(o["messages"][0]["author_color"], "#e91e63")
+        self.assertIsNone(o["messages"][1]["author_color"])
         self.assertIn(("SUBSCRIBE", "MESSAGE_CREATE", "c1"), self.discord.subs)
         _events.clear()
         self.discord.dispatch("MESSAGE_CREATE", {"channel_id": "c1", "message": {"id": "m3", "content": "hi", "author": {"id": "u2", "username": "friend"}}})

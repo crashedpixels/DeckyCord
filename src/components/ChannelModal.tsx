@@ -44,7 +44,13 @@ export const ChannelModal: FC<Props> = ({ channelId, channelName, closeModal }) 
       }),
       onMessageUpdate((m) => {
         if (m.channel_id !== channelId) return;
-        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m, author_name: m.author_name || x.author_name } : x)));
+        setMessages((prev) =>
+          prev.map((x) =>
+            x.id === m.id
+              ? { ...x, ...m, author_name: m.author_name || x.author_name, author_color: m.author_color || x.author_color }
+              : x
+          )
+        );
       }),
       onMessageDelete((m) => {
         if (m.channel_id !== channelId) return;
@@ -89,8 +95,9 @@ export const ChannelModal: FC<Props> = ({ channelId, channelName, closeModal }) 
         {!loading && !error && messages.length === 0 && <div style={{ opacity: 0.7 }}>No recent messages.</div>}
         {messages.map((m) => (
           <div key={m.id} style={{ marginBottom: "8px" }}>
-            <div style={{ fontSize: "12px" }}>
-              <b>{m.author_name}</b> <span style={{ opacity: 0.6 }}>{formatTime(m.timestamp)}</span>
+            <div style={{ fontSize: "16px", marginBottom: "2px" }}>
+              <b style={{ color: m.author_color || "#ffffff" }}>{m.author_name}</b>{" "}
+              <span style={{ fontSize: "12px", opacity: 0.6 }}>{formatTime(m.timestamp)}</span>
             </div>
             <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
               {m.content}

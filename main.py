@@ -228,6 +228,18 @@ def _display_name(user: Dict[str, Any], nick: Optional[str] = None) -> str:
     return nick or user.get("global_name") or user.get("username") or "Unknown"
 
 
+def _valid_color(value: Any) -> Optional[str]:
+    if isinstance(value, str) and len(value) == 7 and value.startswith("#"):
+        try:
+            int(value[1:], 16)
+            return value
+        except ValueError:
+            return None
+    if isinstance(value, int) and value > 0:
+        return f"#{value:06x}"
+    return None
+
+
 def normalize_message(channel_id: str, msg: Dict[str, Any]) -> Dict[str, Any]:
     author = msg.get("author") or {}
     return {
@@ -235,6 +247,8 @@ def normalize_message(channel_id: str, msg: Dict[str, Any]) -> Dict[str, Any]:
         "channel_id": channel_id,
         "author_id": author.get("id"),
         "author_name": _display_name(author, msg.get("nick")),
+        # Role colour as the client renders it (e.g. "#e91e63"); None = default.
+        "author_color": _valid_color(msg.get("author_color")),
         "content": msg.get("content") or "",
         "timestamp": msg.get("timestamp") or "",
         "attachments": [

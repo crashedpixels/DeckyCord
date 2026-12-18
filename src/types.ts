@@ -77,6 +77,7 @@ export interface DiscordMessage {
   channel_id: string;
   author_id: string;
   author_name: string;
+  author_color: string | null;
   content: string;
   timestamp: string;
   attachments: { filename: string; url: string }[];
