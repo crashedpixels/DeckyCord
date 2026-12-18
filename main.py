@@ -297,6 +297,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 
 
 class Plugin:
+    MESSAGE_LOAD_DELAY = 0.5
     def _init_state(self) -> None:
         if getattr(self, "_initialised", False):
             return
@@ -823,6 +824,18 @@ class Plugin:
                 decky.logger.warning(f"Could not subscribe to {evt}: {exc}")
         self._message_sub = channel_id
         ch = res["data"] or {}
+        if not ch.get("messages"):
+            # The client only returns messages it has loaded. Switch the
+            # (hidden) Discord window to the channel so it fetches them.
+            decky.logger.info(f"GET_CHANNEL {channel_id}: no cached messages, selecting channel")
+            if (await self._cmd("SELECT_TEXT_CHANNEL", {"channel_id": channel_id}))["ok"]:
+                for _ in range(6):
+                    await asyncio.sleep(self.MESSAGE_LOAD_DELAY)
+                    again = await self._cmd("GET_CHANNEL", {"channel_id": channel_id})
+                    if again["ok"] and (again["data"] or {}).get("messages"):
+                        ch = again["data"]
+                        break
+        decky.logger.info(f"GET_CHANNEL {channel_id}: {len(ch.get('messages') or [])} messages")
         messages = [normalize_message(channel_id, m) for m in (ch.get("messages") or [])]
         messages.sort(key=lambda m: m["timestamp"])
         return {"ok": True, "channel": {"id": channel_id, "name": ch.get("name") or "channel"}, "messages": messages[-50:]}

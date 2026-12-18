@@ -1,14 +1,13 @@
 import { FC, useEffect, useState } from "react";
 import {
   ButtonItem,
-  DropdownItem,
   PanelSection,
   PanelSectionRow,
   showModal,
   staticClasses,
 } from "@decky/ui";
 import { definePlugin, toaster } from "@decky/api";
-import { FaCog, FaDiscord, FaHashtag, FaStar, FaRegStar, FaVolumeUp } from "react-icons/fa";
+import { FaCog, FaDiscord, FaHashtag, FaServer, FaStar, FaRegStar, FaVolumeUp } from "react-icons/fa";
 import { getChannels, getGuilds, getSettings, getStatus, joinVoice, onNotification, onStatus, updateSettings } from "./api";
 import { ChannelModal } from "./components/ChannelModal";
 import { SettingsModal } from "./components/SettingsModal";
@@ -33,6 +32,7 @@ const Content: FC = () => {
   const [channels, setChannels] = useState<DiscordChannel[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [listError, setListError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [loadingChannels, setLoadingChannels] = useState(false);
 
   useEffect(() => {
@@ -76,6 +76,7 @@ const Content: FC = () => {
     await updateSettings({ favorite_guilds: next });
   };
 
+  const currentGuild = guilds.find((g) => g.id === guildId);
   const voiceChannels = channels.filter((c) => c.is_voice);
   const textChannels = channels.filter((c) => !c.is_voice);
 
@@ -111,22 +112,38 @@ const Content: FC = () => {
       {connected && guilds.length > 0 && (
         <PanelSection title="Servers">
           <PanelSectionRow>
-            <DropdownItem
-              rgOptions={guilds.map((g) => ({
-                data: g.id,
-                label: (favorites.includes(g.id) ? "★ " : "") + g.name,
-              }))}
-              selectedOption={guildId}
-              onChange={(o) => setGuildId(o.data)}
-            />
+            <ButtonItem layout="below" onClick={() => setPicking(!picking)}>
+              <FaServer style={{ marginRight: 8 }} />
+              {currentGuild ? currentGuild.name : "Choose a server"}
+              {picking ? " ▲" : " ▼"}
+            </ButtonItem>
           </PanelSectionRow>
+          {picking &&
+            guilds.map((g) => (
+              <PanelSectionRow key={g.id}>
+                <ButtonItem
+                  layout="below"
+                  onClick={() => {
+                    lastGuildId = g.id;
+                    setGuildId(g.id);
+                    setPicking(false);
+                  }}
+                >
+                  {favorites.includes(g.id) ? "★ " : ""}
+                  {g.name}
+                  {g.id === guildId ? " ✓" : ""}
+                </ButtonItem>
+              </PanelSectionRow>
+            ))}
+          {!picking && (
           <PanelSectionRow>
             <ButtonItem layout="below" onClick={toggleFav}>
               {isFav ? <FaStar style={{ marginRight: 8 }} /> : <FaRegStar style={{ marginRight: 8 }} />}
               {isFav ? "Unfavorite server" : "Favorite server"}
             </ButtonItem>
           </PanelSectionRow>
-          {voiceChannels.map((c) => (
+          )}
+          {!picking && voiceChannels.map((c) => (
             <PanelSectionRow key={c.id}>
               <ButtonItem
                 layout="below"
@@ -141,7 +158,7 @@ const Content: FC = () => {
               </ButtonItem>
             </PanelSectionRow>
           ))}
-          {textChannels.map((c) => (
+          {!picking && textChannels.map((c) => (
             <PanelSectionRow key={c.id}>
               <ButtonItem
                 layout="below"

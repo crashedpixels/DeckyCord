@@ -54,6 +54,8 @@ class FakeDiscord:
         self.writer = None
         self.voice_channel = None
         self.authorize_calls = 0
+        self.needs_select = False  # simulate: messages only after the client views the channel
+        self.selected_text = None
         self.valid_tokens = set()
         self.voice = {"mute": False, "deaf": False,
                       "input": {"device_id": "mic1", "volume": 80, "available_devices": [{"id": "mic1", "name": "Mic"}]},
@@ -125,12 +127,15 @@ class FakeDiscord:
             return {"channels": [{"id": "c1", "name": "general", "type": 0},
                                  {"id": "c2", "name": "Lounge", "type": 2},
                                  {"id": "c3", "name": "Stuff", "type": 4}]}, None
+        if cmd == "GET_CHANNEL" and self.needs_select and self.selected_text != args["channel_id"]:
+            return {"id": args["channel_id"], "name": "general", "messages": []}, None
         if cmd == "GET_CHANNEL":
             return {"id": args["channel_id"], "name": "general", "messages": [
                 {"id": "m2", "content": "second", "timestamp": "2026-01-01T10:01:00", "author": {"id": "u2", "username": "friend"}},
                 {"id": "m1", "content": "first", "timestamp": "2026-01-01T10:00:00", "author": {"id": "u2", "username": "friend"}, "nick": "Fr"},
             ]}, None
         if cmd == "SELECT_TEXT_CHANNEL":
+            self.selected_text = args.get("channel_id")
             return {}, None
         return None, (4000, f"unknown command {cmd}")
 
@@ -270,6 +275,14 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e[0] for e in _events], ["dummycord_message", "dummycord_message_delete"])
         await self.p.close_channel()
         self.assertIn(("UNSUBSCRIBE", "MESSAGE_CREATE", "c1"), self.discord.subs)
+
+    async def test_uncached_channel_is_loaded_via_select(self):
+        self.discord.needs_select = True
+        self.p.MESSAGE_LOAD_DELAY = 0.01
+        await self._connect()
+        o = await self.p.open_channel("c1")
+        self.assertEqual([m["content"] for m in o["messages"]], ["first", "second"])
+        self.assertEqual(self.discord.selected_text, "c1")
 
     async def test_voice_join_participants_speaking_and_leave(self):
         await self._connect()
