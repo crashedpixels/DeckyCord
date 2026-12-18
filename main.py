@@ -766,14 +766,21 @@ class Plugin:
 
     # -- frontend commands ---------------------------------------------
 
-    async def _cmd(self, cmd: str, args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    async def _cmd(
+        self, cmd: str, args: Optional[Dict[str, Any]] = None, timeout: float = 20.0
+    ) -> Dict[str, Any]:
         self._init_state()
         if not self._ipc or self._state != "connected":
             return {"ok": False, "error": "Not connected to Discord."}
         try:
-            return {"ok": True, "data": await self._ipc.command(cmd, args)}
+            return {"ok": True, "data": await self._ipc.command(cmd, args, timeout=timeout)}
+        except asyncio.TimeoutError:
+            decky.logger.error(f"RPC {cmd} {args} timed out")
+            return {"ok": False, "error": f"Discord did not answer {cmd} in time."}
         except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+            code = getattr(exc, "code", None)
+            decky.logger.error(f"RPC {cmd} {args} failed: {exc!r} (code {code})")
+            return {"ok": False, "error": f"{cmd}: {exc}" + (f" (code {code})" if code else "")}
 
     async def get_guilds(self) -> Dict[str, Any]:
         res = await self._cmd("GET_GUILDS")
@@ -783,6 +790,7 @@ class Plugin:
             {"id": g.get("id"), "name": g.get("name") or "Server", "icon_url": g.get("icon_url")}
             for g in (res["data"] or {}).get("guilds", [])
         ]
+        decky.logger.info(f"GET_GUILDS returned {len(guilds)} servers")
         favs = set(self.settings.get("favorite_guilds") or [])
         guilds.sort(key=lambda g: (g["id"] not in favs, g["name"].lower()))
         return {"ok": True, "guilds": guilds}
@@ -797,6 +805,8 @@ class Plugin:
             for c in (res["data"] or {}).get("channels", [])
             if c.get("type", 0) in SHOWN_CHANNEL_TYPES
         ]
+        raw = (res["data"] or {}).get("channels", [])
+        decky.logger.info(f"GET_CHANNELS {guild_id}: {len(raw)} channels, {len(channels)} shown")
         return {"ok": True, "channels": channels}
 
     async def open_channel(self, channel_id: str) -> Dict[str, Any]:

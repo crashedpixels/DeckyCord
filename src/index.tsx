@@ -32,6 +32,8 @@ const Content: FC = () => {
   const [guildId, setGuildId] = useState<string | null>(lastGuildId);
   const [channels, setChannels] = useState<DiscordChannel[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
+  const [loadingChannels, setLoadingChannels] = useState(false);
 
   useEffect(() => {
     getStatus().then(setStatus);
@@ -44,6 +46,7 @@ const Content: FC = () => {
   useEffect(() => {
     if (!connected) return;
     getGuilds().then((res) => {
+      setListError(res.ok ? null : res.error || "Could not load servers.");
       const list = res.guilds || [];
       setGuilds(list);
       if (list.length && (!guildId || !list.some((g) => g.id === guildId))) setGuildId(list[0].id);
@@ -53,7 +56,15 @@ const Content: FC = () => {
   useEffect(() => {
     lastGuildId = guildId;
     if (!connected || !guildId) return setChannels([]);
-    getChannels(guildId).then((res) => setChannels(res.channels || []));
+    setChannels([]);
+    setLoadingChannels(true);
+    getChannels(guildId)
+      .then((res) => {
+        setListError(res.ok ? null : res.error || "Could not load channels.");
+        setChannels(res.channels || []);
+      })
+      .catch((e) => setListError(String(e)))
+      .finally(() => setLoadingChannels(false));
   }, [connected, guildId]);
 
   const openSettings = () => showModal(<SettingsModal status={status} />);
@@ -86,6 +97,16 @@ const Content: FC = () => {
       </PanelSection>
 
       {connected && <VoicePanel status={status} />}
+
+      {connected && (listError || guilds.length === 0 || loadingChannels) && (
+        <PanelSection title="Servers">
+          <PanelSectionRow>
+            <div style={{ fontSize: "12px", color: listError ? "#ed4245" : undefined }}>
+              {listError || (loadingChannels ? "Loading channels..." : "Loading servers...")}
+            </div>
+          </PanelSectionRow>
+        </PanelSection>
+      )}
 
       {connected && guilds.length > 0 && (
         <PanelSection title="Servers">
