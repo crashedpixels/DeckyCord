@@ -68,6 +68,7 @@ class Plugin:
     _voice_engine_error: Optional[str] = None
 
     _connected: bool = False
+    _hb_acked: bool = True
     _status_text: str = "Disconnected"
     _last_error: Optional[str] = None
     _seq: Optional[int] = None
@@ -162,8 +163,10 @@ class Plugin:
         self._ensure_init()
         try:
             os.makedirs(os.path.dirname(self.settings_path), exist_ok=True)
-            with open(self.settings_path, "w", encoding="utf-8") as f:
+            fd = os.open(self.settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(self.settings, f, indent=2)
+            os.chmod(self.settings_path, 0o600)
         except Exception as exc:
             decky.logger.error(f"Failed to save settings: {exc}")
             raise
@@ -935,9 +938,6 @@ class Plugin:
                 "user": self._current_user,
                 "active_voice": self._active_voice,
                 "companion_running": self._is_companion_running(),
-            "voice_engine_available": bool(self._find_voice_sidecar_binary()),
-            "voice_engine_state": self._voice_engine_state,
-            "voice_engine_error": self._voice_engine_error,
                 "voice_engine_available": bool(self._find_voice_sidecar_binary()),
                 "voice_engine_state": self._voice_engine_state,
                 "voice_engine_error": self._voice_engine_error,
@@ -986,6 +986,16 @@ class Plugin:
                             aiohttp.WSMsgType.ERROR,
                         ):
                             break
+                    # aiohttp ends iteration on CLOSE without yielding it, so
+                    # inspect the close code here.
+                    code = ws.close_code
+                    if code in (4004, 4010, 4011, 4012, 4013, 4014):
+                        fatal_close = True
+                        self._last_error = f"Gateway rejected connection (code {code})"
+                        self._status_text = self._last_error
+                    if code in (4007, 4009):
+                        self._session_id = None
+                        self._seq = None
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -1022,6 +1032,9 @@ class Plugin:
         elif op == 1:
             await self._send_ws({"op": 1, "d": self._seq})
 
+        elif op == 11:
+            self._hb_acked = True
+
         elif op == 7:
             if self._ws and not self._ws.closed:
                 await self._ws.close()
@@ -1042,8 +1055,17 @@ class Plugin:
 
     async def _heartbeat_loop(self, interval_sec: float) -> None:
         try:
+            self._hb_acked = True
             await asyncio.sleep(interval_sec * random.uniform(0.1, 0.9))
             while True:
+                if not self._hb_acked:
+                    # No ACK since the last heartbeat: zombie connection. Close
+                    # it so _gateway_loop reconnects and resumes.
+                    decky.logger.warning("Gateway heartbeat not acknowledged; reconnecting.")
+                    if self._ws and not self._ws.closed:
+                        await self._ws.close(code=4000)
+                    return
+                self._hb_acked = False
                 await self._send_ws({"op": 1, "d": self._seq})
                 await asyncio.sleep(interval_sec)
         except asyncio.CancelledError:
@@ -1530,7 +1552,7 @@ class Plugin:
             )
 
         self._send_voice_sidecar_cmd({"cmd": "set_mute", "self_mute": bool(self_mute), "self_deaf": bool(self_deaf)})
-        self._set_system_mic_mute(bool(self_mute or self_deaf))
+        await asyncio.to_thread(self._set_system_mic_mute, bool(self_mute or self_deaf))
         await self._emit_status()
         return {"ok": True, "active_voice": self._active_voice}
 
@@ -1575,6 +1597,9 @@ class Plugin:
         return env
 
     async def get_audio_devices(self) -> Dict[str, Any]:
+        return await asyncio.to_thread(self._get_audio_devices_sync)
+
+    def _get_audio_devices_sync(self) -> Dict[str, Any]:
         if not shutil.which("pactl"):
             return {"sinks": [], "sources": []}
         env = self._pipewire_env()
@@ -1643,6 +1668,9 @@ class Plugin:
     async def set_default_audio_device(
         self, kind: str, device_name: str
     ) -> Dict[str, Any]:
+        return await asyncio.to_thread(self._set_default_audio_device_sync, kind, device_name)
+
+    def _set_default_audio_device_sync(self, kind: str, device_name: str) -> Dict[str, Any]:
         if not shutil.which("pactl"):
             return {"ok": False, "error": "pactl not available."}
         subcmd = "set-default-sink" if kind == "sink" else "set-default-source"
@@ -1681,6 +1709,10 @@ class Plugin:
         clamped = max(0, min(150, int(volume)))
         self.settings["voice_volume"] = clamped
         self._save_settings()
+        await asyncio.to_thread(self._apply_system_volume, clamped)
+        return {"ok": True, "volume": clamped}
+
+    def _apply_system_volume(self, clamped: int) -> None:
         env = self._pipewire_env()
         if shutil.which("wpctl"):
             subprocess.run(
@@ -1698,7 +1730,6 @@ class Plugin:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-        return {"ok": True, "volume": clamped}
 
     # ------------------------------------------------------------------
     # Companion Client Bridge (Native / Flatpak Discord / Vesktop)

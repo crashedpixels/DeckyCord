@@ -10,7 +10,7 @@ pnpm run build
 mkdir -p bin
 if command -v cargo >/dev/null 2>&1; then
   echo "Building standalone Rust voice sidecar (bin/deckycord-voice)..."
-  (cd voice-sidecar && cargo build --release)
+  (cd voice-sidecar && cargo build --release --locked)
   cp voice-sidecar/target/release/deckycord-voice bin/deckycord-voice
   chmod +x bin/deckycord-voice
 else
