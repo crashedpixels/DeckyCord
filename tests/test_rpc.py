@@ -45,7 +45,7 @@ VOICE_STATE = {
 
 
 class FakeDiscord:
-    """Implements the parts of Discord's RPC protocol DeckyCord uses."""
+    """Implements the parts of Discord's RPC protocol DummyCord uses."""
 
     def __init__(self, path):
         self.path = path
@@ -228,7 +228,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.discord.dispatch("MESSAGE_CREATE", {"channel_id": "c1", "message": {"id": "m3", "content": "hi", "author": {"id": "u2", "username": "friend"}}})
         self.discord.dispatch("MESSAGE_DELETE", {"channel_id": "c1", "message": {"id": "m3"}})
         await asyncio.sleep(0.2)
-        self.assertEqual([e[0] for e in _events], ["deckycord_message", "deckycord_message_delete"])
+        self.assertEqual([e[0] for e in _events], ["dummycord_message", "dummycord_message_delete"])
         await self.p.close_channel()
         self.assertIn(("UNSUBSCRIBE", "MESSAGE_CREATE", "c1"), self.discord.subs)
 
@@ -256,7 +256,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         _events.clear()
         self.discord.dispatch("NOTIFICATION_CREATE", {"title": "friend", "body": "yo", "channel_id": "c1"})
         await asyncio.sleep(0.1)
-        self.assertIn(("deckycord_notification", {"title": "friend", "body": "yo", "channel_id": "c1"}), _events)
+        self.assertIn(("dummycord_notification", {"title": "friend", "body": "yo", "channel_id": "c1"}), _events)
 
     async def test_reconnects_when_discord_restarts(self):
         await self._connect()
@@ -271,6 +271,27 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.05)
         self.assertEqual(self.p._state, "connected")
+
+
+class ArchFixTests(unittest.IsolatedAsyncioTestCase):
+    async def test_skip_host_update_keeps_existing_settings(self):
+        home = tempfile.mkdtemp()
+        os.environ["HOME"] = home
+        cfg = os.path.join(home, ".config", "discord", "settings.json")
+        os.makedirs(os.path.dirname(cfg))
+        with open(cfg, "w") as f:
+            json.dump({"BACKGROUND_COLOR": "#202225"}, f)
+        p = main.Plugin()
+        p._get_real_uid_and_user = lambda: (os.getuid(), "deck", home)
+        r = await p.skip_discord_host_update()
+        self.assertTrue(r["ok"] and r["changed"])
+        with open(cfg) as f:
+            self.assertEqual(json.load(f), {"BACKGROUND_COLOR": "#202225", "SKIP_HOST_UPDATE": True})
+        r = await p.skip_discord_host_update()
+        self.assertFalse(r["changed"])
+
+    def test_defaults_to_native_discord(self):
+        self.assertEqual(main.DEFAULT_SETTINGS["discord_app"], "native")
 
 
 class SocketDiscoveryTests(unittest.TestCase):

@@ -1,5 +1,5 @@
 {
-  "name": "deckycord",
+  "name": "dummycord",
   "version": "1.0.0",
   "type": "module",
   "description": "Control the official Discord app from the Steam Quick Access Menu: voice channels, mute/deafen, audio devices, channel previews and notifications - works in Game Mode.",

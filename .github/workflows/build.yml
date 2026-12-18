@@ -1,4 +1,4 @@
-name: Build & Package DeckyCord
+name: Build & Package DummyCord
 
 on:
   push:
@@ -46,18 +46,18 @@ jobs:
 
       - name: Package Decky Loader ZIP
         run: |
-          mkdir -p out/DeckyCord
-          cp -r plugin.json package.json main.py dist LICENSE README.md out/DeckyCord/
-          cd out && zip -r ../DeckyCord-installable.zip DeckyCord
+          mkdir -p out/DummyCord
+          cp -r plugin.json package.json main.py dist LICENSE README.md out/DummyCord/
+          cd out && zip -r ../DummyCord-installable.zip DummyCord
 
       - name: Upload ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DeckyCord-installable
-          path: DeckyCord-installable.zip
+          name: DummyCord-installable
+          path: DummyCord-installable.zip
 
       - name: Publish GitHub release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: DeckyCord-installable.zip
+          files: DummyCord-installable.zip

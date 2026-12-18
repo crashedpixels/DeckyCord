@@ -3,13 +3,13 @@ import { ButtonItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/u
 import { toaster } from "@decky/api";
 import { FaMicrophoneSlash, FaPhoneSlash, FaVolumeMute } from "react-icons/fa";
 import { leaveVoice, setVoiceSettings } from "../api";
-import type { DeckyCordStatus } from "../types";
+import type { DummyCordStatus } from "../types";
 
 const report = (res: { ok: boolean; error?: string }) => {
-  if (!res.ok) toaster.toast({ title: "DeckyCord", body: res.error || "Discord did not accept that." });
+  if (!res.ok) toaster.toast({ title: "DummyCord", body: res.error || "Discord did not accept that." });
 };
 
-export const VoicePanel: FC<{ status: DeckyCordStatus }> = ({ status }) => {
+export const VoicePanel: FC<{ status: DummyCordStatus }> = ({ status }) => {
   const vs = status.voice_settings;
   const vc = status.voice_channel;
   return (

@@ -1,9 +1,9 @@
-"""DeckyCord backend: a controller for the official Discord desktop client.
+"""DummyCord backend: a controller for the official Discord desktop client.
 
-DeckyCord never logs in to Discord itself. It starts the official Discord app
+DummyCord never logs in to Discord itself. It starts the official Discord app
 (Flatpak or native) in the background and drives it through Discord's local
 RPC socket (the same interface used by the Stream Deck Discord plugin and
-Discord StreamKit). The user authorizes DeckyCord once inside Discord; after
+Discord StreamKit). The user authorizes DummyCord once inside Discord; after
 that the plugin authenticates with a refresh token from their own Discord
 application.
 """
@@ -267,7 +267,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "access_token": "",
     "refresh_token": "",
     "token_expires_at": 0,
-    "discord_app": "auto",  # auto | flatpak | native
+    "discord_app": "native",  # native | flatpak | auto
     "auto_launch": True,
     "notify_messages": True,
     "favorite_guilds": [],
@@ -281,7 +281,7 @@ class Plugin:
         self._initialised = True
         self.settings: Dict[str, Any] = dict(DEFAULT_SETTINGS)
         settings_dir = getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None) or os.path.join(
-            os.path.expanduser("~"), "homebrew", "settings", "DeckyCord"
+            os.path.expanduser("~"), "homebrew", "settings", "DummyCord"
         )
         self.settings_path = os.path.join(settings_dir, "settings.json")
         self._ipc: Optional[DiscordIPC] = None
@@ -308,7 +308,7 @@ class Plugin:
     async def _main(self) -> None:
         self._init_state()
         self._load_settings()
-        decky.logger.info("DeckyCord (RPC controller) starting")
+        decky.logger.info("DummyCord (RPC controller) starting")
         self._conn_task = asyncio.create_task(self._connection_loop())
 
     async def _unload(self) -> None:
@@ -364,7 +364,7 @@ class Plugin:
             "has_client_secret": bool(s.get("client_secret")),
             "redirect_uri": s.get("redirect_uri", "http://localhost"),
             "authorized": bool(s.get("refresh_token")),
-            "discord_app": s.get("discord_app", "auto"),
+            "discord_app": s.get("discord_app", "native"),
             "auto_launch": bool(s.get("auto_launch", True)),
             "notify_messages": bool(s.get("notify_messages", True)),
             "favorite_guilds": list(s.get("favorite_guilds") or []),
@@ -402,7 +402,7 @@ class Plugin:
         self.settings.update({"access_token": "", "refresh_token": "", "token_expires_at": 0})
 
     async def reset_authorization(self) -> Dict[str, Any]:
-        """Forget tokens; Discord will ask to authorize DeckyCord again."""
+        """Forget tokens; Discord will ask to authorize DummyCord again."""
         self._init_state()
         self._clear_tokens()
         self._save_settings()
@@ -447,7 +447,7 @@ class Plugin:
         await self._emit_status()
 
     async def _emit_status(self) -> None:
-        await decky.emit("deckycord_status", self._status_payload())
+        await decky.emit("dummycord_status", self._status_payload())
 
     async def get_status(self) -> Dict[str, Any]:
         self._init_state()
@@ -471,7 +471,7 @@ class Plugin:
         while True:
             try:
                 if not self._is_configured():
-                    await self._set_state("setup", "Open Settings to connect DeckyCord to Discord.")
+                    await self._set_state("setup", "Open Settings to connect DummyCord to Discord.")
                     await self._wait(3600)
                     continue
 
@@ -590,7 +590,7 @@ class Plugin:
         # 3. One-time authorization prompt inside the Discord client
         await self._set_state(
             "authorizing",
-            "Approve DeckyCord in the Discord window (switch to Discord from the Steam menu).",
+            "Approve DummyCord in the Discord window (switch to Discord from the Steam menu).",
         )
         result = await ipc.command(
             "AUTHORIZE",
@@ -652,16 +652,16 @@ class Plugin:
             msg = data.get("message") or {}
             if cid and msg.get("id"):
                 name = {
-                    "MESSAGE_CREATE": "deckycord_message",
-                    "MESSAGE_UPDATE": "deckycord_message_update",
-                    "MESSAGE_DELETE": "deckycord_message_delete",
+                    "MESSAGE_CREATE": "dummycord_message",
+                    "MESSAGE_UPDATE": "dummycord_message_update",
+                    "MESSAGE_DELETE": "dummycord_message_delete",
                 }[evt]
                 self._spawn(decky.emit(name, normalize_message(cid, msg)))
         elif evt == "NOTIFICATION_CREATE":
             if self.settings.get("notify_messages", True):
                 self._spawn(
                     decky.emit(
-                        "deckycord_notification",
+                        "dummycord_notification",
                         {
                             "title": data.get("title") or "Discord",
                             "body": data.get("body") or "",
@@ -881,7 +881,7 @@ class Plugin:
         return None
 
     def _discord_command(self) -> Optional[List[str]]:
-        choice = self.settings.get("discord_app", "auto")
+        choice = self.settings.get("discord_app", "native")
         base: Optional[List[str]] = None
         if choice in ("auto", "flatpak") and self._flatpak_installed():
             base = ["flatpak", "run", FLATPAK_ID, "--start-minimized"]
@@ -920,7 +920,7 @@ class Plugin:
         if not cmd:
             return {
                 "ok": False,
-                "error": "Discord is not installed. Install the Discord Flatpak from the Discover store in Desktop Mode.",
+                "error": "Discord is not installed. Install it in Desktop Mode (Arch/CachyOS: sudo pacman -S discord; SteamOS: Discover store).",
             }
         try:
             self._discord_proc = subprocess.Popen(
@@ -936,6 +936,36 @@ class Plugin:
         except Exception as exc:
             decky.logger.error(f"Failed to launch Discord {cmd}: {exc}")
             return {"ok": False, "error": str(exc)}
+
+    async def skip_discord_host_update(self) -> Dict[str, Any]:
+        """Set SKIP_HOST_UPDATE in the native Discord config.
+
+        Arch-based distros package Discord separately; when Discord ships an
+        update before the package does, the client shows a blocking
+        "update available" window instead of starting. That window is
+        invisible in Game Mode. SKIP_HOST_UPDATE is Discord's own setting
+        that lets the packaged version start anyway.
+        """
+        self._init_state()
+        uid, uname, uhome = self._get_real_uid_and_user()
+        home = uhome if os.geteuid() == 0 else os.path.expanduser("~")
+        path = os.path.join(home, ".config", "discord", "settings.json")
+        try:
+            data: Dict[str, Any] = {}
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f) or {}
+            if data.get("SKIP_HOST_UPDATE") is True:
+                return {"ok": True, "changed": False, "path": path}
+            data["SKIP_HOST_UPDATE"] = True
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            if os.geteuid() == 0:
+                os.chown(path, uid, -1)
+            return {"ok": True, "changed": True, "path": path}
+        except Exception as exc:
+            return {"ok": False, "error": f"Could not update {path}: {exc}"}
 
     async def stop_discord(self) -> Dict[str, Any]:
         self._init_state()

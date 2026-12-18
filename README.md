@@ -1,8 +1,8 @@
-# DeckyCord — Discord controller for SteamOS Game Mode
+# DummyCord — Discord controller for SteamOS Game Mode
 
-**DeckyCord** is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that lets you control the **official Discord app** from the Steam Quick Access Menu, without leaving your game. It works in Game Mode (Gamescope) on SteamOS and similar distributions.
+**DummyCord** is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that lets you control the **official Discord app** from the Steam Quick Access Menu, without leaving your game. It works in Game Mode (Gamescope) on SteamOS and similar distributions.
 
-DeckyCord does **not** log in to Discord or talk to Discord's servers itself. It starts the official Discord desktop app in the background and controls it through **Discord's local RPC interface**. That's the same interface used by the Elgato Stream Deck Discord plugin and Discord StreamKit. Discord handles your login, messages and voice. DeckyCord is the remote control.
+DummyCord does **not** log in to Discord or talk to Discord's servers itself. It starts the official Discord desktop app in the background and controls it through **Discord's local RPC interface**. That's the same interface used by the Elgato Stream Deck Discord plugin and Discord StreamKit. Discord handles your login, messages and voice. DummyCord is the remote control.
 
 ## Features
 
@@ -15,20 +15,22 @@ DeckyCord does **not** log in to Discord or talk to Discord's servers itself. It
 
 ### Limitations (by design of Discord's RPC)
 - No sending messages from the quick menu. Discord's RPC has no command for it, so use **Reply in Discord**.
-- Discord treats RPC as a private beta. Apps can use it for their own developers and testers. That's why each user connects DeckyCord with their own free Discord application (below).
+- Discord treats RPC as a private beta. Apps can use it for their own developers and testers. That's why each user connects DummyCord with their own free Discord application (below).
 
 ## Setup
 
 You only do this once. Do it in Desktop Mode or from a phone or PC.
 
-1. Install **Discord** from the Discover store (Flatpak) and sign in once.
-2. Go to <https://discord.com/developers/applications>, click **New Application** and name it e.g. `DeckyCord`.
+1. Install **Discord** and sign in once. On CachyOS/Arch run `sudo pacman -S discord`. On SteamOS use the Discover store (Flatpak) and set **Which Discord to use** to Flatpak in DummyCord's settings.
+2. Go to <https://discord.com/developers/applications>, click **New Application** and name it e.g. `DummyCord`.
 3. Open **OAuth2**:
    - copy the **Client ID**
    - reset the **Client Secret** and copy it
    - add `http://localhost` under **Redirects** and save
-4. In Game Mode, open DeckyCord in the Quick Access Menu, then **Set up DeckyCord**. Paste the Client ID and Secret, then press **Save & connect**.
-5. Discord shows an **Authorize** prompt. Press the Steam button, switch to Discord and approve it. DeckyCord remembers this. You won't be asked again unless you press **Authorize again**.
+4. In Game Mode, open DummyCord in the Quick Access Menu, then **Set up DummyCord**. Paste the Client ID and Secret, then press **Save & connect**.
+5. Discord shows an **Authorize** prompt. Press the Steam button, switch to Discord and approve it. DummyCord remembers this. You won't be asked again unless you press **Authorize again**.
+
+**Arch/CachyOS tip:** if Discord ever won't start in Game Mode, it's probably showing its "update available" window, which you can't see there. Press **Fix "update available" blocking Discord (Arch)** in DummyCord's settings. It sets Discord's own `SKIP_HOST_UPDATE` option in `~/.config/discord/settings.json`.
 
 Your Client Secret and tokens are stored only on the device, in Decky's settings folder (file mode 600).
 
@@ -40,7 +42,7 @@ Prerequisites: Node.js 18+ and `pnpm` (`npm install -g pnpm@9`).
 ./package-zip.sh
 ```
 
-Then in Decky: **Settings → Developer → Install Plugin from ZIP File** → `DeckyCord-installable.zip`.
+Then in Decky: **Settings → Developer → Install Plugin from ZIP File** → `DummyCord-installable.zip`.
 
 GitHub Actions runs the tests, builds the ZIP on every push, and publishes a release with the ZIP when you push a `v*` tag.
 
@@ -64,4 +66,4 @@ src/components/SettingsModal.tsx  # Setup, Discord app, notifications, audio
 tests/test_rpc.py           # Tests with a fake Discord RPC server
 ```
 
-The previous version, which logged in to a Discord account directly, is kept on the `legacy-user-client` branch.
+DummyCord is the test build of the DeckyCord rebuild. It installs as a separate plugin (`DummyCord`, with its own settings folder), so it can sit next to an existing DeckyCord install. The previous version, which logged in to a Discord account directly, is kept on the `legacy-user-client` branch.

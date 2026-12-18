@@ -13,9 +13,9 @@ import { getChannels, getGuilds, getSettings, getStatus, joinVoice, onNotificati
 import { ChannelModal } from "./components/ChannelModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { VoicePanel } from "./components/VoicePanel";
-import type { DeckyCordStatus, DiscordChannel, DiscordGuild } from "./types";
+import type { DummyCordStatus, DiscordChannel, DiscordGuild } from "./types";
 
-const INITIAL: DeckyCordStatus = {
+const INITIAL: DummyCordStatus = {
   state: "connecting",
   message: "Loading...",
   user: null,
@@ -27,7 +27,7 @@ const INITIAL: DeckyCordStatus = {
 let lastGuildId: string | null = null;
 
 const Content: FC = () => {
-  const [status, setStatus] = useState<DeckyCordStatus>(INITIAL);
+  const [status, setStatus] = useState<DummyCordStatus>(INITIAL);
   const [guilds, setGuilds] = useState<DiscordGuild[]>([]);
   const [guildId, setGuildId] = useState<string | null>(lastGuildId);
   const [channels, setChannels] = useState<DiscordChannel[]>([]);
@@ -80,7 +80,7 @@ const Content: FC = () => {
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={openSettings}>
             <FaCog style={{ marginRight: 8 }} />
-            {status.state === "setup" ? "Set up DeckyCord" : "Settings & audio"}
+            {status.state === "setup" ? "Set up DummyCord" : "Settings & audio"}
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
@@ -111,7 +111,7 @@ const Content: FC = () => {
                 layout="below"
                 onClick={async () => {
                   const r = await joinVoice(c.id);
-                  if (!r.ok) toaster.toast({ title: "DeckyCord", body: r.error || "Could not join." });
+                  if (!r.ok) toaster.toast({ title: "DummyCord", body: r.error || "Could not join." });
                 }}
               >
                 <FaVolumeUp style={{ marginRight: 8 }} />
@@ -143,8 +143,8 @@ export default definePlugin(() => {
     toaster.toast({ title: n.title, body: n.body || "New message" });
   });
   return {
-    name: "DeckyCord",
-    titleView: <div className={staticClasses.Title}>DeckyCord</div>,
+    name: "DummyCord",
+    titleView: <div className={staticClasses.Title}>DummyCord</div>,
     content: <Content />,
     icon: <FaDiscord />,
     onDismount() {

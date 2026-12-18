@@ -50,7 +50,7 @@ export interface VoiceChannel {
   participants: VoiceParticipant[];
 }
 
-export interface DeckyCordStatus {
+export interface DummyCordStatus {
   state: ConnectionState;
   message: string;
   user: DiscordUser | null;
@@ -82,7 +82,7 @@ export interface DiscordMessage {
   attachments: { filename: string; url: string }[];
 }
 
-export interface DeckyCordSettings {
+export interface DummyCordSettings {
   client_id: string;
   has_client_secret: boolean;
   redirect_uri: string;

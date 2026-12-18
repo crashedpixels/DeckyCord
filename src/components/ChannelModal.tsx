@@ -65,7 +65,7 @@ export const ChannelModal: FC<Props> = ({ channelId, channelName, closeModal }) 
   const reply = async () => {
     const res = await showInDiscord(channelId);
     toaster.toast({
-      title: "DeckyCord",
+      title: "DummyCord",
       body: res.ok
         ? "Opened in Discord. Press the Steam button and switch to Discord to type."
         : res.error || "Could not open the channel in Discord.",

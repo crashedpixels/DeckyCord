@@ -1,22 +1,22 @@
 import { addEventListener, callable, removeEventListener } from "@decky/api";
 import type {
-  DeckyCordSettings,
-  DeckyCordStatus,
+  DummyCordSettings,
+  DummyCordStatus,
   DiscordChannel,
   DiscordGuild,
   DiscordMessage,
   Result,
 } from "./types";
 
-export const getStatus = callable<[], DeckyCordStatus>("get_status");
-export const getSettings = callable<[], DeckyCordSettings>("get_settings");
+export const getStatus = callable<[], DummyCordStatus>("get_status");
+export const getSettings = callable<[], DummyCordSettings>("get_settings");
 export const saveSetup = callable<
   [clientId: string, clientSecret: string, redirectUri: string],
-  Result & { settings?: DeckyCordSettings }
+  Result & { settings?: DummyCordSettings }
 >("save_setup");
 export const updateSettings = callable<
-  [settings: Partial<DeckyCordSettings>],
-  Result & { settings?: DeckyCordSettings }
+  [settings: Partial<DummyCordSettings>],
+  Result & { settings?: DummyCordSettings }
 >("update_settings");
 export const resetAuthorization = callable<[], Result>("reset_authorization");
 export const reconnect = callable<[], Result>("reconnect");
@@ -48,6 +48,9 @@ export const setVoiceSettings = callable<
 export const setUserVolume = callable<[userId: string, volume: number], Result>("set_user_volume");
 
 export const launchDiscord = callable<[], Result>("launch_discord");
+export const skipDiscordHostUpdate = callable<[], Result & { changed?: boolean; path?: string }>(
+  "skip_discord_host_update"
+);
 export const stopDiscord = callable<[], Result>("stop_discord");
 
 function listen<T>(event: string, cb: (payload: T) => void): () => void {
@@ -55,12 +58,12 @@ function listen<T>(event: string, cb: (payload: T) => void): () => void {
   return () => removeEventListener(event, cb);
 }
 
-export const onStatus = (cb: (s: DeckyCordStatus) => void) => listen("deckycord_status", cb);
-export const onMessage = (cb: (m: DiscordMessage) => void) => listen("deckycord_message", cb);
+export const onStatus = (cb: (s: DummyCordStatus) => void) => listen("dummycord_status", cb);
+export const onMessage = (cb: (m: DiscordMessage) => void) => listen("dummycord_message", cb);
 export const onMessageUpdate = (cb: (m: DiscordMessage) => void) =>
-  listen("deckycord_message_update", cb);
+  listen("dummycord_message_update", cb);
 export const onMessageDelete = (cb: (m: DiscordMessage) => void) =>
-  listen("deckycord_message_delete", cb);
+  listen("dummycord_message_delete", cb);
 export const onNotification = (
   cb: (n: { title: string; body: string; channel_id: string | null }) => void
-) => listen("deckycord_notification", cb);
+) => listen("dummycord_notification", cb);

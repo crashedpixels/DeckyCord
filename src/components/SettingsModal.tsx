@@ -17,12 +17,13 @@ import {
   resetAuthorization,
   saveSetup,
   setVoiceSettings,
+  skipDiscordHostUpdate,
   stopDiscord,
   updateSettings,
 } from "../api";
-import type { DeckyCordSettings, DeckyCordStatus } from "../types";
+import type { DummyCordSettings, DummyCordStatus } from "../types";
 
-const toast = (body: string) => toaster.toast({ title: "DeckyCord", body });
+const toast = (body: string) => toaster.toast({ title: "DummyCord", body });
 
 const Heading: FC<{ children: any }> = ({ children }) => (
   <div style={{ fontWeight: "bold", fontSize: "16px", margin: "14px 0 6px" }}>{children}</div>
@@ -32,13 +33,13 @@ const Small: FC<{ children: any }> = ({ children }) => (
   <div style={{ fontSize: "12px", opacity: 0.8, lineHeight: "18px" }}>{children}</div>
 );
 
-export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => void }> = ({
+export const SettingsModal: FC<{ status: DummyCordStatus; closeModal?: () => void }> = ({
   status: initialStatus,
   closeModal,
 }) => {
-  const [status, setStatus] = useState<DeckyCordStatus>(initialStatus);
+  const [status, setStatus] = useState<DummyCordStatus>(initialStatus);
   useEffect(() => onStatus(setStatus), []);
-  const [settings, setSettings] = useState<DeckyCordSettings | null>(null);
+  const [settings, setSettings] = useState<DummyCordSettings | null>(null);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [saving, setSaving] = useState(false);
@@ -50,7 +51,7 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
     });
   }, []);
 
-  const patch = async (p: Partial<DeckyCordSettings>) => {
+  const patch = async (p: Partial<DummyCordSettings>) => {
     const res = await updateSettings(p);
     if (res.ok && res.settings) setSettings(res.settings);
   };
@@ -62,7 +63,7 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
     if (res.ok) {
       setClientSecret("");
       if (res.settings) setSettings(res.settings);
-      toast("Saved. Approve DeckyCord in the Discord window when it asks.");
+      toast("Saved. Approve DummyCord in the Discord window when it asks.");
     } else {
       toast(res.error || "Could not save.");
     }
@@ -77,19 +78,19 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
       <div style={{ maxHeight: "70vh", overflowY: "auto", paddingRight: "6px" }}>
         <Heading>Connect to Discord</Heading>
         <Small>
-          DeckyCord controls the official Discord app running in the background. It never sees your
+          DummyCord controls the official Discord app running in the background. It never sees your
           password. One-time setup (in Desktop Mode or on a phone/PC):
           <ol style={{ margin: "4px 0", paddingLeft: "18px" }}>
-            <li>Install Discord from the Discover store and sign in once.</li>
+            <li>Install Discord (CachyOS/Arch: <b>sudo pacman -S discord</b>) and sign in once.</li>
             <li>
               Open discord.com/developers/applications, click <b>New Application</b> and name it
-              "DeckyCord".
+              "DummyCord".
             </li>
             <li>
               Under <b>OAuth2</b>, copy the <b>Client ID</b> and reset/copy the <b>Client Secret</b>,
               and add <b>{settings?.redirect_uri || "http://localhost"}</b> as a redirect.
             </li>
-            <li>Paste both below and press Save. Then approve DeckyCord in the Discord window.</li>
+            <li>Paste both below and press Save. Then approve DummyCord in the Discord window.</li>
           </ol>
         </Small>
         <TextField label="Application (Client) ID" value={clientId} onChange={(e) => setClientId(e.target.value)} />
@@ -107,7 +108,7 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
             disabled={!settings?.authorized}
             onClick={async () => {
               await resetAuthorization();
-              toast("Authorization reset. Approve DeckyCord in Discord again.");
+              toast("Authorization reset. Approve DummyCord in Discord again.");
             }}
           >
             Authorize again
@@ -122,11 +123,11 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
         <DropdownItem
           label="Which Discord to use"
           rgOptions={[
-            { data: "auto", label: "Automatic" },
+            { data: "native", label: "Native package (pacman / AUR)" },
             { data: "flatpak", label: "Flatpak (Discover store)" },
-            { data: "native", label: "Native package" },
+            { data: "auto", label: "Automatic" },
           ]}
-          selectedOption={settings?.discord_app || "auto"}
+          selectedOption={settings?.discord_app || "native"}
           onChange={(o) => patch({ discord_app: o.data })}
         />
         <ToggleField
@@ -153,6 +154,22 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
             Close Discord
           </DialogButton>
           <DialogButton onClick={() => reconnect()}>Reconnect</DialogButton>
+        </Focusable>
+        <Focusable style={{ marginTop: "8px" }}>
+          <DialogButton
+            onClick={async () => {
+              const r = await skipDiscordHostUpdate();
+              toast(
+                !r.ok
+                  ? r.error || "Could not change the Discord setting."
+                  : r.changed
+                  ? "Done. Discord will start even when Arch's package is behind an update."
+                  : "Already set."
+              );
+            }}
+          >
+            Fix "update available" blocking Discord (Arch)
+          </DialogButton>
         </Focusable>
 
         <Heading>Notifications</Heading>
