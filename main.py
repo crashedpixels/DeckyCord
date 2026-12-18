@@ -9,6 +9,7 @@ import shutil
 import ssl
 import subprocess
 import tempfile
+import time
 from typing import Any, Dict, List, Optional
 
 import aiohttp
@@ -69,6 +70,7 @@ class Plugin:
 
     _connected: bool = False
     _hb_acked: bool = True
+    _companion_cache: tuple = (0.0, False)
     _status_text: str = "Disconnected"
     _last_error: Optional[str] = None
     _seq: Optional[int] = None
@@ -1218,6 +1220,37 @@ class Plugin:
                 self._ingest_voice_states(gid, data.get("voice_states", []))
                 await decky.emit("discord_guilds_updated", list(self._guilds.values()))
 
+        elif event_name == "MESSAGE_UPDATE":
+            # Embed-only updates arrive without content; ignore those.
+            if data.get("id") and data.get("channel_id") and "content" in data and data.get("author"):
+                await decky.emit("discord_message_update", self._normalize_message(data))
+
+        elif event_name == "MESSAGE_DELETE":
+            if data.get("id") and data.get("channel_id"):
+                await decky.emit(
+                    "discord_message_delete",
+                    {"id": data["id"], "channel_id": data["channel_id"]},
+                )
+
+        elif event_name in ("CHANNEL_CREATE", "CHANNEL_UPDATE", "CHANNEL_DELETE"):
+            gid = data.get("guild_id")
+            if gid and gid in self._channels_by_guild:
+                chans = [c for c in self._channels_by_guild[gid] if c.get("id") != data.get("id")]
+                if event_name != "CHANNEL_DELETE":
+                    chans.extend(self._normalize_channels([data], gid))
+                    chans.sort(key=lambda c: (c["type"], c["position"]))
+                self._channels_by_guild[gid] = chans
+                await decky.emit("discord_channels_updated", {"guild_id": gid})
+
+        elif event_name == "GUILD_DELETE":
+            gid = data.get("id")
+            # unavailable=True means an outage, not that we left the server.
+            if gid and not data.get("unavailable"):
+                self._guilds.pop(gid, None)
+                self._channels_by_guild.pop(gid, None)
+                self._voice_states.pop(gid, None)
+                await decky.emit("discord_guilds_updated", list(self._guilds.values()))
+
         elif event_name == "MESSAGE_CREATE":
             norm = self._normalize_message(data)
             if norm.get("author_id") and norm.get("author_name"):
@@ -1749,6 +1782,17 @@ class Plugin:
     def _is_companion_running(self) -> bool:
         if self._companion_proc and self._companion_proc.poll() is None:
             return True
+        # Status is emitted often; cache the pgrep result briefly so it does
+        # not run three subprocesses on the event loop each time.
+        now = time.monotonic()
+        checked_at, cached = self._companion_cache
+        if now - checked_at < 5.0:
+            return cached
+        running = self._scan_companion_processes()
+        self._companion_cache = (now, running)
+        return running
+
+    def _scan_companion_processes(self) -> bool:
         for proc_name in ("vesktop", "Discord", "discord"):
             res = subprocess.run(
                 ["pgrep", "-x", proc_name],

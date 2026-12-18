@@ -33,6 +33,7 @@ import {
   onDiscordMessage,
   onDiscordStatus,
   onGuildsUpdated,
+  onChannelsUpdated,
   onVoiceStateUpdated,
   updateSettings,
 } from "./api";
@@ -142,10 +143,19 @@ const Content: FC = () => {
       }
     });
 
+    const unsubChannels = onChannelsUpdated((ev) => {
+      if (ev.guild_id === selectedGuildIdRef.current) {
+        getChannels(ev.guild_id)
+          .then((list) => setChannels(list || []))
+          .catch(() => {});
+      }
+    });
+
     return () => {
       unsubStatus();
       unsubGuilds();
       unsubVoice();
+      unsubChannels();
     };
   }, []);
 

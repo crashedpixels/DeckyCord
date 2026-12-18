@@ -6,7 +6,13 @@ import {
 } from "@decky/ui";
 import { toaster } from "@decky/api";
 import { FaPaperPlane, FaSync, FaTimes } from "react-icons/fa";
-import { getMessages, onDiscordMessage, sendMessage } from "../api";
+import {
+  getMessages,
+  onDiscordMessage,
+  onMessageDeleted,
+  onMessageUpdated,
+  sendMessage,
+} from "../api";
 import type { DiscordChannel, DiscordMessage } from "../types";
 
 interface ChatModalProps {
@@ -52,7 +58,21 @@ export const ChatModal: FC<ChatModalProps> = ({
         });
       }
     });
-    return () => unsub();
+    const unsubUpdate = onMessageUpdated((msg) => {
+      if (msg.channel_id === channel.id) {
+        setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, ...msg } : m)));
+      }
+    });
+    const unsubDelete = onMessageDeleted((ev) => {
+      if (ev.channel_id === channel.id) {
+        setMessages((prev) => prev.filter((m) => m.id !== ev.id));
+      }
+    });
+    return () => {
+      unsub();
+      unsubUpdate();
+      unsubDelete();
+    };
   }, [channel.id]);
 
   useEffect(() => {

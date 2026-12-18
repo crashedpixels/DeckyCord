@@ -114,6 +114,23 @@ export const onDiscordMessage = (cb: (msg: DiscordMessage) => void) => {
   return () => removeEventListener("discord_message", cb);
 };
 
+export const onMessageUpdated = (cb: (msg: DiscordMessage) => void) => {
+  addEventListener("discord_message_update", cb);
+  return () => removeEventListener("discord_message_update", cb);
+};
+
+export const onMessageDeleted = (
+  cb: (ev: { id: string; channel_id: string }) => void
+) => {
+  addEventListener("discord_message_delete", cb);
+  return () => removeEventListener("discord_message_delete", cb);
+};
+
+export const onChannelsUpdated = (cb: (ev: { guild_id: string }) => void) => {
+  addEventListener("discord_channels_updated", cb);
+  return () => removeEventListener("discord_channels_updated", cb);
+};
+
 export const onGuildsUpdated = (cb: (guilds: DiscordGuild[]) => void) => {
   addEventListener("discord_guilds_updated", cb);
   return () => removeEventListener("discord_guilds_updated", cb);

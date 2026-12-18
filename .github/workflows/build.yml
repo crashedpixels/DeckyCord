@@ -39,6 +39,15 @@ jobs:
           cp target/release/deckycord-voice ../bin/deckycord-voice
           chmod +x ../bin/deckycord-voice
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Backend tests
+        run: |
+          python -m pip install aiohttp
+          python -m unittest discover -s tests -v
+
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
