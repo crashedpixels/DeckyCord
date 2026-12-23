@@ -14,7 +14,6 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   FaBell,
   FaDownload,
-  FaTh,
   FaExchangeAlt,
   FaKey,
   FaMicrophone,
@@ -61,7 +60,7 @@ interface SettingsModalProps {
   onVolumeChange?: (val: number) => void;
 }
 
-type ModalTab = "account" | "audio" | "notifications" | "deck";
+type ModalTab = "account" | "audio" | "notifications";
 type CompanionMode = "native" | "discord" | "vesktop" | "none";
 
 const COMPANION_ORDER: CompanionMode[] = [
@@ -110,7 +109,6 @@ export const SettingsModal: FC<SettingsModalProps> = ({
   const [notifyMessages, setNotifyMessages] = useState(true);
   const [notifyCurrentServerOnly, setNotifyCurrentServerOnly] = useState(false);
   const [notifyAlwaysDms, setNotifyAlwaysDms] = useState(false);
-  const [settings, setSettings] = useState<DeckyCordSettings | null>(null);
   const [connected, setConnected] = useState(false);
   const [statusText, setStatusText] = useState("Disconnected");
 
@@ -130,7 +128,6 @@ export const SettingsModal: FC<SettingsModalProps> = ({
   useEffect(() => {
     getSettings()
       .then((s) => {
-        setSettings(s);
         setHasToken(Boolean(s.has_token));
         setMaskedToken(s.masked_token || "");
         setAuthMode(s.auth_mode || "user");
@@ -201,7 +198,6 @@ export const SettingsModal: FC<SettingsModalProps> = ({
     try {
       const res = await updateSettings(patch);
       if (res && res.ok && res.settings) {
-        setSettings(res.settings);
         setHasToken(Boolean(res.settings.has_token));
         setMaskedToken(res.settings.masked_token || "");
         onSettingsChanged?.(res.settings);
@@ -512,23 +508,6 @@ export const SettingsModal: FC<SettingsModalProps> = ({
             }}
           >
             <FaBell size={13} /> Notifications
-          </DialogButton>
-          <DialogButton
-            style={{
-              flex: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "6px",
-              padding: "8px",
-              background: tab === "deck" ? "#5865f2" : undefined,
-            }}
-            onClick={() => {
-              setTab("deck");
-              setFeedback(null);
-            }}
-          >
-            <FaTh size={13} /> DummyDeck
           </DialogButton>
         </Focusable>
 
@@ -887,34 +866,6 @@ export const SettingsModal: FC<SettingsModalProps> = ({
                   }}
                 />
               </PanelSectionRow>
-            </>
-          )}
-
-          {tab === "deck" && (
-            <>
-              <PanelSectionRow>
-                <ToggleField
-                  label="Allow DummyDeck"
-                  description="Mute, deafen, join and leave voice from DummyDeck's pads. Devices on your network that know the code can do this and see your voice channels."
-                  checked={Boolean(settings?.deck_api)}
-                  onChange={(val) => persistPatch({ deck_api: val })}
-                />
-              </PanelSectionRow>
-              {settings?.deck_api && (
-                <PanelSectionRow>
-                  {settings.deck_api_error ? (
-                    <div style={{ fontSize: "13px", color: "#f87171" }}>{settings.deck_api_error}</div>
-                  ) : (
-                    <div style={{ fontSize: "13px", lineHeight: 1.7 }}>
-                      In DummyDeck's Integrations, turn on DeckyCord and enter:
-                      <br />
-                      Address: <b>{settings.deck_api_address}</b>, port: <b>{settings.deck_api_port}</b>
-                      <br />
-                      Code: <b style={{ fontFamily: "monospace", fontSize: "16px" }}>{settings.deck_api_code}</b>
-                    </div>
-                  )}
-                </PanelSectionRow>
-              )}
             </>
           )}
 

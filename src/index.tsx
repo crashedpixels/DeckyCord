@@ -318,6 +318,7 @@ const Content: FC = () => {
 
       <VoicePanel
         activeVoice={status.active_voice}
+        companionRunning={Boolean(status.companion_running)}
         participants={participants}
       />
 

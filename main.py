@@ -5,9 +5,7 @@ import json
 import os
 import random
 import re
-import secrets
 import shutil
-import socket
 import ssl
 import subprocess
 import tempfile
@@ -15,7 +13,6 @@ from typing import Any, Dict, List, Optional
 
 import aiohttp
 import decky
-from aiohttp import web
 
 DISCORD_API_BASE = "https://discord.com/api/v10"
 DISCORD_AUTH_BASE = "https://discord.com/api/v9"
@@ -23,9 +20,6 @@ DISCORD_GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json"
 DISCORD_REMOTE_AUTH_URL = "wss://remote-auth-gateway.discord.gg/?v=2"
 
 BROWSER_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-DECK_API_PORT = 18767  # for DummyDeck
-DECK_CODE_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"  # none that look alike: it gets typed over
-VOICE_CHANNEL_TYPES = (2, 13)  # voice, stage
 DEFAULT_BOT_INTENTS = (1 << 0) | (1 << 7) | (1 << 9) | (1 << 12) | (1 << 15)
 
 
@@ -35,16 +29,6 @@ def _system_env() -> Dict[str, str]:
     for var in ("LD_LIBRARY_PATH", "LD_PRELOAD", "OPENSSL_CONF"):
         env.pop(var, None)
     return env
-
-
-def _lan_ip() -> str:
-    """The address other devices reach us at. Connecting a UDP socket sends nothing."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))
-            return s.getsockname()[0]
-    except OSError:
-        return "127.0.0.1"
 
 
 def _build_ssl_context() -> ssl.SSLContext:
@@ -75,8 +59,6 @@ class Plugin:
         "notify_current_server_only": False,
         "notify_always_dms": False,
         "favorite_guilds": [],
-        "deck_api": False,
-        "deck_api_code": "",
     }
 
     _ssl_ctx: Optional[ssl.SSLContext] = None
@@ -93,8 +75,6 @@ class Plugin:
     _voice_server: Dict[str, Any] = {}
     _voice_engine_state: str = "idle"
     _voice_engine_error: Optional[str] = None
-    _deck_api: Optional[web.AppRunner] = None
-    _deck_api_error: Optional[str] = None
 
     _connected: bool = False
     _status_text: str = "Disconnected"
@@ -116,6 +96,7 @@ class Plugin:
         "channel_name": None,
         "self_mute": False,
         "self_deaf": False,
+        "elsewhere": False,  # the call is on another device, or in another Discord app here
     }
 
     def _ensure_init(self) -> None:
@@ -147,7 +128,6 @@ class Plugin:
         self._ensure_init()
         self._load_settings()
         self._ensure_session()
-        await self._restart_deck_api()
         if self.settings.get("token"):
             self._start_gateway()
 
@@ -157,7 +137,6 @@ class Plugin:
             self._qr_task.cancel()
         if self._reconnect_task and not self._reconnect_task.done():
             self._reconnect_task.cancel()
-        await self._stop_deck_api()
         await self._stop_gateway()
         if self._http_session and not self._http_session.closed:
             await self._http_session.close()
@@ -219,11 +198,6 @@ class Plugin:
             "favorite_guilds": list(self.settings.get("favorite_guilds") or []),
             "has_token": bool(raw),
             "masked_token": masked_token,
-            "deck_api": bool(self.settings.get("deck_api", False)),
-            "deck_api_code": self.settings.get("deck_api_code", "") if self.settings.get("deck_api") else "",
-            "deck_api_address": _lan_ip(),
-            "deck_api_port": DECK_API_PORT,
-            "deck_api_error": self._deck_api_error,
         }
 
     async def _set_qr_state(self, payload: Dict[str, Any]) -> None:
@@ -779,7 +753,6 @@ class Plugin:
                 "notify_current_server_only",
                 "notify_always_dms",
                 "favorite_guilds",
-                "deck_api",
             ):
                 if key in new_settings:
                     val = new_settings[key]
@@ -799,8 +772,6 @@ class Plugin:
 
             if token_changed:
                 self._trigger_reconnect()
-            if "deck_api" in new_settings:
-                await self._restart_deck_api()
 
             return {"ok": True, "settings": await self.get_settings()}
         except Exception as exc:
@@ -959,6 +930,7 @@ class Plugin:
             "channel_name": None,
             "self_mute": False,
             "self_deaf": False,
+            "elsewhere": False,
         }
         await self._emit_status()
         return {"ok": True, "settings": await self.get_settings()}
@@ -1194,6 +1166,10 @@ class Plugin:
                 self._normalize_dm_channel(ch)
                 for ch in data.get("private_channels", [])
             ]
+            if self._active_voice["elsewhere"]:  # it may have ended while we were away
+                self._active_voice.update({"guild_id": None, "channel_id": None, "channel_name": None, "elsewhere": False})
+            for g in data.get("guilds", []):
+                await self._find_own_voice(g.get("id"), g.get("voice_states"))
             await self._emit_status()
             await decky.emit("discord_guilds_updated", list(self._guilds.values()))
             if missing_names or not self._guilds:
@@ -1216,6 +1192,7 @@ class Plugin:
                     data.get("channels", []), gid
                 )
                 self._ingest_voice_states(gid, data.get("voice_states", []))
+                await self._find_own_voice(gid, data.get("voice_states"))
                 await decky.emit("discord_guilds_updated", list(self._guilds.values()))
 
         elif event_name == "MESSAGE_CREATE":
@@ -1255,23 +1232,7 @@ class Plugin:
                     guild_vs.pop(uid, None)
 
                 if self._current_user and uid == self._current_user.get("id"):
-                    self._active_voice["guild_id"] = gid if cid else None
-                    self._active_voice["channel_id"] = cid
-                    self._active_voice["self_mute"] = bool(data.get("self_mute"))
-                    self._active_voice["self_deaf"] = bool(data.get("self_deaf"))
-                    if cid:
-                        self._active_voice["channel_name"] = self._find_channel_name(
-                            gid, cid
-                        )
-                        if data.get("session_id"):
-                            self._voice_session_id = data.get("session_id")
-                        await self._maybe_connect_voice_sidecar()
-                    else:
-                        self._active_voice["channel_name"] = None
-                        self._voice_session_id = None
-                        self._voice_server.clear()
-                        self._send_voice_sidecar_cmd({"cmd": "disconnect"})
-                    await self._emit_status()
+                    await self._follow_own_voice(gid, data)
 
                 await decky.emit(
                     "discord_voice_state",
@@ -1361,6 +1322,43 @@ class Plugin:
             "timestamp": msg.get("timestamp", ""),
             "attachments": attachments,
         }
+
+    async def _find_own_voice(self, guild_id: Optional[str], states: Optional[List[Dict[str, Any]]]) -> None:
+        """A call that was already going on another device when we connected."""
+        uid = (self._current_user or {}).get("id")
+        for st in states or []:
+            if guild_id and uid and st.get("user_id") == uid and st.get("channel_id"):
+                await self._follow_own_voice(guild_id, st)
+
+    async def _follow_own_voice(self, guild_id: str, data: Dict[str, Any]) -> None:
+        """
+        Discord tells every device about the user's voice state as soon as it changes, so mute and deafen
+        on a PC show here right away. The session says which device is in the call.
+        """
+        cid, session = data.get("channel_id"), data.get("session_id")
+        voice = self._active_voice
+        elsewhere = bool(session and self._session_id and session != self._session_id)
+        if not cid and elsewhere and voice["channel_id"] and not voice["elsewhere"]:
+            return  # another device left because the call moved here
+        voice.update(
+            {
+                "guild_id": guild_id if cid else None,
+                "channel_id": cid,
+                "channel_name": self._find_channel_name(guild_id, cid) if cid else None,
+                "self_mute": bool(data.get("self_mute")),
+                "self_deaf": bool(data.get("self_deaf")),
+                "elsewhere": bool(cid) and elsewhere,
+            }
+        )
+        if cid and not elsewhere:
+            if session:
+                self._voice_session_id = session
+            await self._maybe_connect_voice_sidecar()
+        else:
+            self._voice_session_id = None
+            self._voice_server.clear()
+            self._send_voice_sidecar_cmd({"cmd": "disconnect"})
+        await self._emit_status()
 
     def _ingest_voice_states(
         self, guild_id: str, states: List[Dict[str, Any]]
@@ -1491,6 +1489,7 @@ class Plugin:
         )
         self._active_voice["guild_id"] = guild_id
         self._active_voice["channel_id"] = channel_id
+        self._active_voice["elsewhere"] = False
         self._active_voice["channel_name"] = channel_name or self._find_channel_name(
             guild_id, channel_id
         )
@@ -1528,6 +1527,7 @@ class Plugin:
                 "guild_id": None,
                 "channel_id": None,
                 "channel_name": None,
+                "elsewhere": False,
             }
         )
         await self._emit_status()
@@ -1536,6 +1536,16 @@ class Plugin:
     async def set_voice_state(
         self, self_mute: bool, self_deaf: bool
     ) -> Dict[str, Any]:
+        if self._active_voice["elsewhere"]:
+            # Sending the change to Discord would pull the call over to DeckyCord
+            if not self._is_companion_running():
+                return {"ok": False, "error": "This call is on another device. Mute it there, or move the call here."}
+            # The Discord app on this device has the call: mute the microphone it uses
+            self._active_voice["self_mute"] = bool(self_mute)
+            self._active_voice["self_deaf"] = bool(self_deaf)
+            self._set_system_mic_mute(bool(self_mute or self_deaf))
+            await self._emit_status()
+            return {"ok": True, "active_voice": self._active_voice}
         self._active_voice["self_mute"] = bool(self_mute)
         self._active_voice["self_deaf"] = bool(self_deaf)
 
@@ -1558,106 +1568,6 @@ class Plugin:
         self._set_system_mic_mute(bool(self_mute or self_deaf))
         await self._emit_status()
         return {"ok": True, "active_voice": self._active_voice}
-
-    # ------------------------------------------------------------------
-    # Local API for DummyDeck: mute, deafen, join and leave from its pads
-    # ------------------------------------------------------------------
-
-    async def _restart_deck_api(self) -> None:
-        await self._stop_deck_api()
-        if not self.settings.get("deck_api"):
-            return
-        if not self.settings.get("deck_api_code"):
-            self.settings["deck_api_code"] = "".join(secrets.choice(DECK_CODE_CHARS) for _ in range(12))
-            self._save_settings()
-
-        app = web.Application(client_max_size=4096)
-        app.router.add_get("/api/state", self._deck_api_state)
-        app.router.add_post("/api/action", self._deck_api_action)
-        runner = web.AppRunner(app, access_log=None)
-        try:
-            await runner.setup()
-            await web.TCPSite(runner, "0.0.0.0", DECK_API_PORT).start()
-            self._deck_api = runner
-        except OSError as exc:
-            await runner.cleanup()
-            self._deck_api_error = f"Port {DECK_API_PORT} can't be used: {exc.strerror or exc}"
-            decky.logger.error(self._deck_api_error)
-
-    async def _stop_deck_api(self) -> None:
-        self._deck_api_error = None
-        if self._deck_api:
-            await self._deck_api.cleanup()
-            self._deck_api = None
-
-    def _deck_api_allowed(self, request: web.Request) -> bool:
-        # A custom header also keeps web pages out: browsers ask first, and we never say yes
-        code = str(self.settings.get("deck_api_code", ""))
-        given = request.headers.get("X-DeckyCord-Code", "")
-        return bool(code) and secrets.compare_digest(given.encode(), code.encode())
-
-    def _voice_channel_names(self) -> Dict[str, tuple]:
-        """'Server / Channel' -> (guild id, channel id) for the voice channels we know."""
-        names: Dict[str, tuple] = {}
-        for gid, channels in self._channels_by_guild.items():
-            guild = self._guilds.get(gid, {}).get("name", gid)
-            for ch in channels:
-                if ch["type"] in VOICE_CHANNEL_TYPES:
-                    names.setdefault(f"{guild} / {ch['name']}", (gid, ch["id"]))
-        return names
-
-    def _deck_state(self) -> Dict[str, Any]:
-        names = self._voice_channel_names()
-        here = (self._active_voice["guild_id"], self._active_voice["channel_id"])
-        return {
-            "ok": True,
-            "discord": self._connected,
-            "mute": self._active_voice["self_mute"],
-            "deaf": self._active_voice["self_deaf"],
-            "channel": next((n for n, ids in names.items() if ids == here), self._active_voice["channel_name"]),
-            "channels": sorted(names, key=str.lower),
-        }
-
-    async def _deck_api_state(self, request: web.Request) -> web.Response:
-        if not self._deck_api_allowed(request):
-            return web.json_response({"ok": False, "error": "Wrong code"}, status=401)
-        return web.json_response(self._deck_state())
-
-    async def _deck_api_action(self, request: web.Request) -> web.Response:
-        if not self._deck_api_allowed(request):
-            return web.json_response({"ok": False, "error": "Wrong code"}, status=401)
-        try:
-            body = await request.json()
-            res = await self._deck_action(str(body["type"]), body)
-        except (ValueError, TypeError, KeyError) as exc:
-            return web.json_response({"ok": False, "error": f"Bad request: {exc}"}, status=400)
-        if not res.get("ok"):
-            return web.json_response({"ok": False, "error": res.get("error", "It didn't work")})
-        return web.json_response({**self._deck_state(), "message": res["message"]})
-
-    async def _deck_action(self, kind: str, body: Dict[str, Any]) -> Dict[str, Any]:
-        if kind == "mute":
-            on = body["on"] is True
-            # Unmuting while deafened undeafens too, or nobody would hear you
-            await self.set_voice_state(on, on and self._active_voice["self_deaf"])
-            return {"ok": True, "message": "Muted" if on else "Unmuted"}
-        if kind == "deafen":
-            on = body["on"] is True
-            await self.set_voice_state(on or self._active_voice["self_mute"], on)
-            return {"ok": True, "message": "Deafened" if on else "Undeafened"}
-        if kind == "leave":
-            if not self._active_voice["channel_id"]:
-                return {"ok": False, "error": "Not in a voice channel"}
-            await self.leave_voice_channel()
-            return {"ok": True, "message": "Left the voice channel"}
-        if kind == "join":
-            wanted = str(body["channel"]).strip().lower()
-            for name, (gid, cid) in self._voice_channel_names().items():
-                if wanted in (name.lower(), cid):
-                    res = await self.join_voice_channel(gid, cid)
-                    return {**res, "message": f"Joined {name}"}
-            return {"ok": False, "error": f"No voice channel called {body['channel']}"}
-        return {"ok": False, "error": f"Unknown action {kind}"}
 
     def _get_real_uid_and_user(self) -> tuple:
         try:

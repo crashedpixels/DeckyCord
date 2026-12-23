@@ -8,17 +8,19 @@ import {
   FaPhoneSlash,
   FaVolumeMute,
 } from "react-icons/fa";
-import { leaveVoiceChannel, setVoiceState } from "../api";
+import { joinVoiceChannel, leaveVoiceChannel, setVoiceState } from "../api";
 import type { ActiveVoiceState, VoiceParticipant } from "../types";
 
 interface VoicePanelProps {
   activeVoice: ActiveVoiceState;
   participants: VoiceParticipant[];
+  companionRunning: boolean; // the Discord app on this device, which may be the one in the call
 }
 
 export const VoicePanel: FC<VoicePanelProps> = ({
   activeVoice,
   participants,
+  companionRunning,
 }) => {
   const inVoice = Boolean(activeVoice.channel_id);
 
@@ -43,8 +45,34 @@ export const VoicePanel: FC<VoicePanelProps> = ({
     });
   };
 
+  const moveHere = async () => {
+    if (activeVoice.guild_id && activeVoice.channel_id) {
+      await joinVoiceChannel(activeVoice.guild_id, activeVoice.channel_id, activeVoice.channel_name || "");
+    }
+  };
+
   if (!inVoice) {
     return null;
+  }
+
+  if (activeVoice.elsewhere && !companionRunning) {
+    return (
+      <PanelSection title="Voice on Another Device">
+        <PanelSectionRow>
+          <div style={{ fontSize: "13px", fontWeight: 700, color: "#60a5fa" }}>
+            {activeVoice.channel_name || activeVoice.channel_id}
+          </div>
+          <div style={{ fontSize: "12px", color: "#cbd5e1", marginTop: "4px" }}>
+            {activeVoice.self_deaf ? "Deafened" : activeVoice.self_mute ? "Muted" : "Mic on"}
+          </div>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={moveHere} icon={<FaHeadphones color="#60a5fa" />}>
+            Move Call Here
+          </ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>
+    );
   }
 
   return (

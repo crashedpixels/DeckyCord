@@ -10,10 +10,9 @@
 - **Smart Notifications**: Configurable SteamOS toast notifications with **Only Notify for Current Server** and **Always Allow DM Notifications** filters.
 - **Voice Channel & PipeWire Audio Controls**:
   - Join/leave Discord voice channels, view live channel participants with mute/deafen status, and toggle **Mute Mic**, **Deafen**, and **Leave Voice Channel** from the QAM.
+  - Follows Discord's own live updates: a call on another of your devices shows up here with its mute and deafen state, and **Move Call Here** takes it over. Only the device in the call can change its mute.
   - Switch PipeWire output and microphone devices and adjust system output volume from **Settings & Audio**.
   - **Voice Companion Support**: Works with **Native Discord** (`/usr/bin/discord`), **Discord Flatpak** (`com.discordapp.Discord`), or **Vesktop Flatpak** (`dev.vencord.Vesktop`) for full E2EE (DAVE) voice audio.
-
-- **DummyDeck**: Turn on **Settings > DummyDeck > Allow DummyDeck** to mute, deafen, join and leave voice channels from [DummyDeck](https://github.com/crashedpixels/DummyDeck)'s pads. Pads and the QAM always show the same state. DummyDeck needs the address and code shown there. It is off by default; while it is on, DeckyCord listens on port 18767 of your local network (plain HTTP, code required).
 
 ## Project Structure
 

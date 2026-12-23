@@ -54,6 +54,7 @@ export interface ActiveVoiceState {
   channel_name: string | null;
   self_mute: boolean;
   self_deaf: boolean;
+  elsewhere?: boolean; // the call is on another device
 }
 
 export interface DiscordStatus {
@@ -80,12 +81,6 @@ export interface DeckyCordSettings {
   notify_current_server_only: boolean;
   notify_always_dms: boolean;
   favorite_guilds: string[];
-  /** Lets DummyDeck mute, deafen, join and leave over the local network */
-  deck_api: boolean;
-  deck_api_code: string;
-  deck_api_address: string;
-  deck_api_port: number;
-  deck_api_error: string | null;
 }
 
 export interface UpdateSettingsResult {
