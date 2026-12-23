@@ -8,6 +8,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write # to add the ZIP to releases
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -56,3 +59,12 @@ jobs:
         with:
           name: DeckyCord-installable
           path: DeckyCord-installable.zip
+
+      - name: Add the ZIP to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+          gh release upload "$TAG" DeckyCord-installable.zip --clobber
