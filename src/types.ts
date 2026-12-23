@@ -63,6 +63,9 @@ export interface DiscordStatus {
   user: DiscordUser | null;
   active_voice: ActiveVoiceState;
   companion_running?: boolean;
+  voice_engine_available?: boolean;
+  voice_engine_state?: string;
+  voice_engine_error?: string | null;
 }
 
 export interface DeckyCordSettings {

@@ -19,7 +19,16 @@ DISCORD_AUTH_BASE = "https://discord.com/api/v9"
 DISCORD_GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json"
 DISCORD_REMOTE_AUTH_URL = "wss://remote-auth-gateway.discord.gg/?v=2"
 
+BROWSER_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 DEFAULT_BOT_INTENTS = (1 << 0) | (1 << 7) | (1 << 9) | (1 << 12) | (1 << 15)
+
+
+def _system_env() -> Dict[str, str]:
+    """Our environment without Decky's bundled libraries, which break the system's own programs."""
+    env = os.environ.copy()
+    for var in ("LD_LIBRARY_PATH", "LD_PRELOAD", "OPENSSL_CONF"):
+        env.pop(var, None)
+    return env
 
 
 def _build_ssl_context() -> ssl.SSLContext:
@@ -162,7 +171,10 @@ class Plugin:
         self._ensure_init()
         try:
             os.makedirs(os.path.dirname(self.settings_path), exist_ok=True)
-            with open(self.settings_path, "w", encoding="utf-8") as f:
+            # Holds the Discord token, so only the owner may read it
+            fd = os.open(self.settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                os.fchmod(f.fileno(), 0o600)
                 json.dump(self.settings, f, indent=2)
         except Exception as exc:
             decky.logger.error(f"Failed to save settings: {exc}")
@@ -235,9 +247,7 @@ class Plugin:
                 except ImportError:
                     if not shutil.which("openssl"):
                         raise RuntimeError("Neither Python 'cryptography' nor 'openssl' CLI is available.")
-                    clean_env = os.environ.copy()
-                    for var in ("LD_LIBRARY_PATH", "LD_PRELOAD", "OPENSSL_CONF"):
-                        clean_env.pop(var, None)
+                    clean_env = _system_env()
 
                     priv_pem = os.path.join(tmpdir, "priv.pem")
                     pub_der = os.path.join(tmpdir, "pub.der")
@@ -279,7 +289,7 @@ class Plugin:
                 connector = aiohttp.TCPConnector(ssl=self._ssl_ctx)
                 ws_headers = {
                     "Origin": "https://discord.com",
-                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    "User-Agent": BROWSER_USER_AGENT,
                 }
                 async with aiohttp.ClientSession(
                     connector=connector,
@@ -356,7 +366,7 @@ class Plugin:
                                             "browser": "Chrome",
                                             "device": "",
                                             "system_locale": "en-US",
-                                            "browser_user_agent": ws_headers["User-Agent"],
+                                            "browser_user_agent": BROWSER_USER_AGENT,
                                             "browser_version": "120.0.0.0",
                                             "os_version": "",
                                             "referrer": "",
@@ -374,7 +384,7 @@ class Plugin:
                                     "Content-Type": "application/json",
                                     "Origin": "https://discord.com",
                                     "Referer": "https://discord.com/login",
-                                    "User-Agent": ws_headers["User-Agent"],
+                                    "User-Agent": BROWSER_USER_AGENT,
                                     "X-Discord-Locale": "en-US",
                                     "X-Super-Properties": super_props,
                                 }
@@ -384,7 +394,7 @@ class Plugin:
                                         headers={
                                             "Origin": "https://discord.com",
                                             "Referer": "https://discord.com/login",
-                                            "User-Agent": ws_headers["User-Agent"],
+                                            "User-Agent": BROWSER_USER_AGENT,
                                             "X-Super-Properties": super_props,
                                         },
                                     ) as exp_resp:
@@ -457,7 +467,7 @@ class Plugin:
         session = self._ensure_session()
         headers = {
             "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "User-Agent": BROWSER_USER_AGENT,
         }
         body = {"login": email.strip(), "password": password, "undelete": False}
         try:
@@ -497,7 +507,7 @@ class Plugin:
         session = self._ensure_session()
         headers = {
             "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "User-Agent": BROWSER_USER_AGENT,
         }
         body = {"code": code.strip(), "ticket": ticket}
         try:
@@ -555,9 +565,7 @@ class Plugin:
                 decrypted = dec.update(ciphertext) + dec.finalize()
             except ImportError:
                 if shutil.which("openssl"):
-                    clean_env = os.environ.copy()
-                    for var in ("LD_LIBRARY_PATH", "LD_PRELOAD", "OPENSSL_CONF"):
-                        clean_env.pop(var, None)
+                    clean_env = _system_env()
                     proc = subprocess.run(
                         [
                             "openssl",
@@ -669,7 +677,7 @@ class Plugin:
         session = self._ensure_session()
         headers_base = {
             "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "User-Agent": BROWSER_USER_AGENT,
         }
         for label, tok in candidates:
             try:
@@ -826,7 +834,7 @@ class Plugin:
         headers = {
             **self._auth_header(),
             "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "User-Agent": BROWSER_USER_AGENT,
         }
         if "Authorization" not in headers:
             return {"ok": False, "error": "No Discord token configured."}
@@ -926,23 +934,7 @@ class Plugin:
         return {"ok": True, "settings": await self.get_settings()}
 
     async def _emit_status(self) -> None:
-        await decky.emit(
-            "discord_status",
-            {
-                "connected": self._connected,
-                "status": self._status_text,
-                "last_error": self._last_error,
-                "user": self._current_user,
-                "active_voice": self._active_voice,
-                "companion_running": self._is_companion_running(),
-            "voice_engine_available": bool(self._find_voice_sidecar_binary()),
-            "voice_engine_state": self._voice_engine_state,
-            "voice_engine_error": self._voice_engine_error,
-                "voice_engine_available": bool(self._find_voice_sidecar_binary()),
-                "voice_engine_state": self._voice_engine_state,
-                "voice_engine_error": self._voice_engine_error,
-            },
-        )
+        await decky.emit("discord_status", await self.get_status())
 
     async def _gateway_loop(self) -> None:
         backoff = 2
@@ -1378,6 +1370,9 @@ class Plugin:
             "user": self._current_user,
             "active_voice": self._active_voice,
             "companion_running": self._is_companion_running(),
+            "voice_engine_available": bool(self._find_voice_sidecar_binary()),
+            "voice_engine_state": self._voice_engine_state,
+            "voice_engine_error": self._voice_engine_error,
         }
 
     async def get_guilds(self) -> List[Dict[str, Any]]:
@@ -1546,9 +1541,7 @@ class Plugin:
         return 1000, "deck", os.path.expanduser("~")
 
     def _pipewire_env(self) -> Dict[str, str]:
-        env = os.environ.copy()
-        for var in ("LD_LIBRARY_PATH", "LD_PRELOAD", "OPENSSL_CONF"):
-            env.pop(var, None)
+        env = _system_env()
         uid, uname, uhome = self._get_real_uid_and_user()
         runtime_dir = f"/run/user/{uid}"
         if not env.get("XDG_RUNTIME_DIR") or env.get("XDG_RUNTIME_DIR") == "/run/user/0":
