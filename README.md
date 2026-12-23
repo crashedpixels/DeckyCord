@@ -13,6 +13,8 @@
   - Switch PipeWire output and microphone devices and adjust system output volume from **Settings & Audio**.
   - **Voice Companion Support**: Works with **Native Discord** (`/usr/bin/discord`), **Discord Flatpak** (`com.discordapp.Discord`), or **Vesktop Flatpak** (`dev.vencord.Vesktop`) for full E2EE (DAVE) voice audio.
 
+- **DummyDeck**: Turn on **Settings > DummyDeck > Allow DummyDeck** to mute, deafen, join and leave voice channels from [DummyDeck](https://github.com/crashedpixels/DummyDeck)'s pads. Pads and the QAM always show the same state. DummyDeck needs the address and code shown there. It is off by default; while it is on, DeckyCord listens on port 18767 of your local network (plain HTTP, code required).
+
 ## Project Structure
 
 ```text
