@@ -64,5 +64,6 @@ To install in Decky Loader:
    - Push the repository to GitHub (`.gitignore` excludes `node_modules/`, `dist/`, `__pycache__/`, and `settings.json`).
    - GitHub Actions (`.github/workflows/build.yml`) will automatically typecheck, build, and attach `DeckyCord-installable.zip` as a workflow artifact.
 2. **Decky Plugin Store**:
-   - Tag a release commit on GitHub (e.g., `git tag v1.0.0 && git push origin v1.0.0`).
+   - Tag a release commit on GitHub (e.g., `git tag v1.0.0 && git push origin v1.0.0`). The build adds the ZIP to the release.
+   - Release notes come from `release-notes/<tag>.md`, such as `release-notes/v1.0.0.md`. Commit the file before publishing and leave the release's description empty; the build fills it in. A description you write yourself is kept.
    - Submit a PR to [SteamDeckHomebrew/decky-plugin-database](https://github.com/SteamDeckHomebrew/decky-plugin-database) referencing your repository URL and release commit hash.

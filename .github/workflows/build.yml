@@ -66,5 +66,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+          notes="release-notes/$TAG.md"
+          if body=$(gh release view "$TAG" --json body --jq .body 2>/dev/null); then
+            # Published from GitHub's page: fill in the description only if it was left empty
+            if [ -z "$body" ] && [ -f "$notes" ]; then gh release edit "$TAG" --notes-file "$notes"; fi
+          elif [ -f "$notes" ]; then
+            gh release create "$TAG" --verify-tag --notes-file "$notes"
+          else
+            gh release create "$TAG" --verify-tag --generate-notes
+          fi
           gh release upload "$TAG" DeckyCord-installable.zip --clobber
