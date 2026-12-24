@@ -46,6 +46,16 @@ export interface VoiceParticipant {
   self_deaf: boolean;
   mute: boolean;
   deaf: boolean;
+  avatar?: string | null;
+}
+
+export type OverlayPosition = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+export interface OverlayState {
+  people: VoiceParticipant[]; // empty while there is nothing to show
+  more: number; // how many did not fit
+  speaking: string[];
+  look: { position: OverlayPosition; size: number; opacity: number; names: boolean };
 }
 
 export interface ActiveVoiceState {
@@ -81,6 +91,12 @@ export interface DeckyCordSettings {
   notify_current_server_only: boolean;
   notify_always_dms: boolean;
   favorite_guilds: string[];
+  overlay_enabled: boolean;
+  overlay_position: OverlayPosition;
+  overlay_size: number;
+  overlay_opacity: number;
+  overlay_names: boolean;
+  overlay_speaking_only: boolean;
 }
 
 export interface UpdateSettingsResult {

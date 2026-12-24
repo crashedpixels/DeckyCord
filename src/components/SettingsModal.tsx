@@ -28,6 +28,7 @@ import {
   FaSync,
   FaTimes,
   FaUser,
+  FaUsers,
   FaVolumeUp,
 } from "react-icons/fa";
 import {
@@ -52,6 +53,7 @@ import {
   updateSettings,
 } from "../api";
 import type { AudioDevice, DeckyCordSettings, QrAuthEvent } from "../types";
+import { OverlaySettings } from "./OverlaySettings";
 
 interface SettingsModalProps {
   closeModal?: () => void;
@@ -60,7 +62,7 @@ interface SettingsModalProps {
   onVolumeChange?: (val: number) => void;
 }
 
-type ModalTab = "account" | "audio" | "notifications";
+type ModalTab = "account" | "audio" | "notifications" | "overlay";
 type CompanionMode = "native" | "discord" | "vesktop" | "none";
 
 const COMPANION_ORDER: CompanionMode[] = [
@@ -509,6 +511,23 @@ export const SettingsModal: FC<SettingsModalProps> = ({
           >
             <FaBell size={13} /> Notifications
           </DialogButton>
+          <DialogButton
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
+              padding: "8px",
+              background: tab === "overlay" ? "#5865f2" : undefined,
+            }}
+            onClick={() => {
+              setTab("overlay");
+              setFeedback(null);
+            }}
+          >
+            <FaUsers size={13} /> Overlay
+          </DialogButton>
         </Focusable>
 
         {/* Scrollable Body */}
@@ -868,6 +887,8 @@ export const SettingsModal: FC<SettingsModalProps> = ({
               </PanelSectionRow>
             </>
           )}
+
+          {tab === "overlay" && <OverlaySettings />}
 
           {feedback && (
             <PanelSectionRow>

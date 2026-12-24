@@ -6,6 +6,7 @@ import type {
   DiscordGuild,
   DiscordMessage,
   DiscordStatus,
+  OverlayState,
   QrAuthEvent,
   UpdateSettingsResult,
   VoiceParticipant,
@@ -73,6 +74,8 @@ export const getVoiceParticipants = callable<[string], VoiceParticipant[]>(
   "get_voice_participants"
 );
 
+export const getOverlay = callable<[], OverlayState>("get_overlay");
+
 export const joinVoiceChannel = callable<
   [string, string, string?],
   { ok: boolean; error?: string }
@@ -124,6 +127,11 @@ export const onVoiceStateUpdated = (
 ) => {
   addEventListener("discord_voice_state", cb);
   return () => removeEventListener("discord_voice_state", cb);
+};
+
+export const onOverlay = (cb: (state: OverlayState) => void) => {
+  addEventListener("discord_overlay", cb);
+  return () => removeEventListener("discord_overlay", cb);
 };
 
 export const onQrAuth = (cb: (ev: QrAuthEvent) => void) => {

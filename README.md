@@ -12,6 +12,7 @@
   - Join/leave Discord voice channels, view live channel participants with mute/deafen status, and toggle **Mute Mic**, **Deafen**, and **Leave Voice Channel** from the QAM.
   - Follows Discord's own live updates: a call on another of your devices shows up here with its mute and deafen state, and **Move Call Here** takes it over. Only the device in the call can change its mute.
   - Switch PipeWire output and microphone devices and adjust system output volume from **Settings & Audio**.
+  - **Voice Overlay**: shows who's in the call, who's muted or deafened, and who's talking, in a corner of the screen, also over games. Set the corner, size and opacity, or show only whoever is talking, under **Settings & Audio → Overlay**. Who's talking is only known when DeckyCord carries the call itself, not when the call is in the Discord app or on another device.
   - **Voice Companion Support**: Works with **Native Discord** (`/usr/bin/discord`), **Discord Flatpak** (`com.discordapp.Discord`), or **Vesktop Flatpak** (`dev.vencord.Vesktop`) for full E2EE (DAVE) voice audio.
 
 ## Project Structure
@@ -31,9 +32,12 @@ DeckyCord/
     ├── index.tsx               # Main QAM plugin entry (definePlugin)
     ├── types.ts                # Shared TypeScript interfaces
     ├── api.ts                  # Typed @decky/api backend calls & event listeners
+    ├── composition.ts          # Lets the overlay show over a running game
     └── components/
         ├── ChatModal.tsx       # Text/DM reader & auto-expanding composer modal
-        ├── SettingsModal.tsx   # Tabbed Account, Audio & Mic, and Notifications modal
+        ├── OverlaySettings.tsx # The settings' Overlay tab
+        ├── SettingsModal.tsx   # Tabbed Account, Audio & Mic, Notifications, and Overlay modal
+        ├── VoiceOverlay.tsx    # Who is in the call, on top of everything
         └── VoicePanel.tsx      # Active voice status, participants & mute/leave controls
 ```
 

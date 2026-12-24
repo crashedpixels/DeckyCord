@@ -78,6 +78,37 @@ class VoiceStateTests(unittest.IsolatedAsyncioTestCase):
                                            {"user_id": "me", "channel_id": "c", "session_id": "pc", "self_mute": True}])
         self.assertTrue(self.p._active_voice["elsewhere"] and self.p._active_voice["self_mute"])
 
+    async def test_overlay_shows_the_call(self):
+        shown = []
+
+        async def note(event, payload):
+            if event == "discord_overlay":
+                shown.append(payload)
+
+        self.addCleanup(setattr, main.decky, "emit", main.decky.emit)
+        main.decky.emit = note
+        self.p._user_names, self.p._user_avatars, self.p._speaking = {}, {}, None
+        await self.p._handle_dispatch("VOICE_STATE_UPDATE", {
+            "guild_id": "g", "user_id": "ann", "channel_id": "c", "member": {"nick": "Ann", "user": {"id": "ann", "avatar": "abc"}}})
+        self.assertEqual((await self.p.get_overlay())["people"], [])  # we aren't in that call
+        await self.state("deck", self_mute=True)
+        self.assertEqual([(p["username"], p["self_mute"], p["avatar"]) for p in shown[-1]["people"]],
+                         [("Ann", False, "https://cdn.discordapp.com/avatars/ann/abc.png?size=64"), ("me", True, None)])
+        count = len(shown)
+        await self.p._emit_status()
+        self.assertEqual(len(shown), count)  # nothing new to draw
+        self.p.settings["overlay_speaking_only"] = True
+        self.assertEqual(len((await self.p.get_overlay())["people"]), 2)  # not known who talks
+        await self.p._set_speaking(["ann"])
+        self.assertEqual(([p["user_id"] for p in shown[-1]["people"]], shown[-1]["speaking"]), (["ann"], ["ann"]))
+        self.p.settings.clear()
+        for n in range(20):
+            await self.p._handle_dispatch("VOICE_STATE_UPDATE", {"guild_id": "g", "user_id": f"u{n:02}", "channel_id": "c"})
+        await self.p._set_speaking(["u19"])
+        self.assertEqual((shown[-1]["people"][0]["user_id"], len(shown[-1]["people"]), shown[-1]["more"]), ("u19", 8, 14))
+        await self.state("deck", None)
+        self.assertEqual(shown[-1]["people"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

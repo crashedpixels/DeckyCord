@@ -47,6 +47,17 @@ def _build_ssl_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
+OVERLAY_PEOPLE = 8  # more would cover too much of the game
+OVERLAY_DEFAULTS: Dict[str, Any] = {
+    "overlay_enabled": True,
+    "overlay_position": "top-left",
+    "overlay_size": 100,
+    "overlay_opacity": 90,
+    "overlay_names": True,
+    "overlay_speaking_only": False,
+}
+
+
 class Plugin:
     settings_path: str = ""
     settings: Dict[str, Any] = {
@@ -59,6 +70,7 @@ class Plugin:
         "notify_current_server_only": False,
         "notify_always_dms": False,
         "favorite_guilds": [],
+        **OVERLAY_DEFAULTS,
     }
 
     _ssl_ctx: Optional[ssl.SSLContext] = None
@@ -89,6 +101,9 @@ class Plugin:
     _dm_channels: List[Dict[str, Any]] = []
     _voice_states: Dict[str, Dict[str, Dict[str, Any]]] = {}
     _user_names: Dict[str, str] = {}
+    _user_avatars: Dict[str, str] = {}
+    _speaking: Optional[List[str]] = None  # None: not known, because the call isn't on our own voice engine
+    _overlay_shown: Optional[Dict[str, Any]] = None
 
     _active_voice: Dict[str, Any] = {
         "guild_id": None,
@@ -196,6 +211,7 @@ class Plugin:
             "notify_current_server_only": bool(self.settings.get("notify_current_server_only", False)),
             "notify_always_dms": bool(self.settings.get("notify_always_dms", False)),
             "favorite_guilds": list(self.settings.get("favorite_guilds") or []),
+            **{k: self.settings.get(k, v) for k, v in OVERLAY_DEFAULTS.items()},
             "has_token": bool(raw),
             "masked_token": masked_token,
         }
@@ -753,6 +769,7 @@ class Plugin:
                 "notify_current_server_only",
                 "notify_always_dms",
                 "favorite_guilds",
+                *OVERLAY_DEFAULTS,
             ):
                 if key in new_settings:
                     val = new_settings[key]
@@ -769,6 +786,7 @@ class Plugin:
                         self.settings[key] = val
 
             self._save_settings()
+            await self._emit_overlay()
 
             if token_changed:
                 self._trigger_reconnect()
@@ -924,6 +942,7 @@ class Plugin:
         self._dm_channels.clear()
         self._voice_states.clear()
         self._user_names.clear()
+        self._user_avatars.clear()
         self._active_voice = {
             "guild_id": None,
             "channel_id": None,
@@ -937,6 +956,40 @@ class Plugin:
 
     async def _emit_status(self) -> None:
         await decky.emit("discord_status", await self.get_status())
+        await self._emit_overlay()
+
+    async def get_overlay(self) -> Dict[str, Any]:
+        """Who is in the call, for the overlay. Nobody while it has nothing to show."""
+        shown = {**OVERLAY_DEFAULTS, **{k: v for k, v in self.settings.items() if k in OVERLAY_DEFAULTS}}
+        voice, people = self._active_voice, []
+        if shown["overlay_enabled"] and voice["channel_id"] and self._connected:
+            people = [p for p in self._voice_states.get(voice["guild_id"], {}).values() if p["channel_id"] == voice["channel_id"]]
+        speaking = [p["user_id"] for p in people if p["user_id"] in (self._speaking or [])]
+        if shown["overlay_speaking_only"] and self._speaking is not None:
+            people = [p for p in people if p["user_id"] in speaking]
+        people.sort(key=lambda p: p["username"].casefold())
+        if len(people) > OVERLAY_PEOPLE:  # a crowd: whoever is talking first
+            people.sort(key=lambda p: p["user_id"] not in speaking)
+        return {
+            "people": [{**p, "avatar": self._avatar_url(p["user_id"])} for p in people[:OVERLAY_PEOPLE]],
+            "more": max(0, len(people) - OVERLAY_PEOPLE),
+            "speaking": speaking,
+            "look": {k: shown[f"overlay_{k}"] for k in ("position", "size", "opacity", "names")},
+        }
+
+    def _avatar_url(self, uid: str) -> Optional[str]:
+        avatar = self._user_avatars.get(uid)
+        return f"https://cdn.discordapp.com/avatars/{uid}/{avatar}.png?size=64" if avatar else None
+
+    async def _emit_overlay(self) -> None:
+        state = await self.get_overlay()
+        if state != self._overlay_shown:
+            self._overlay_shown = state
+            await decky.emit("discord_overlay", state)
+
+    async def _set_speaking(self, user_ids: Optional[List[str]]) -> None:
+        self._speaking = user_ids
+        await self._emit_overlay()
 
     async def _gateway_loop(self) -> None:
         backoff = 2
@@ -1092,8 +1145,13 @@ class Plugin:
         props = g.get("properties") or {}
         return g.get("icon") or props.get("icon")
 
+    def _cache_avatar(self, user: Dict[str, Any]) -> None:
+        if user.get("id") and user.get("avatar"):
+            self._user_avatars[user["id"]] = user["avatar"]
+
     def _cache_users_and_members(self, data: Dict[str, Any]) -> None:
         for u in data.get("users", []):
+            self._cache_avatar(u)
             uid = u.get("id")
             if uid:
                 self._user_names[uid] = (
@@ -1101,6 +1159,7 @@ class Plugin:
                 )
         for m in data.get("members", []):
             u = m.get("user") or {}
+            self._cache_avatar(u)
             uid = u.get("id") or m.get("user_id")
             if uid:
                 self._user_names[uid] = (
@@ -1210,6 +1269,7 @@ class Plugin:
                 if cid:
                     member = data.get("member") or {}
                     user = member.get("user") or {}
+                    self._cache_avatar(user)
                     uname = (
                         member.get("nick")
                         or user.get("global_name")
@@ -1241,6 +1301,7 @@ class Plugin:
                         "participants": list(guild_vs.values()),
                     },
                 )
+                await self._emit_overlay()
 
         elif event_name == "VOICE_SERVER_UPDATE":
             gid = data.get("guild_id")
@@ -1909,6 +1970,11 @@ class Plugin:
             import threading
 
             proc = self._voice_proc
+            loop = asyncio.get_running_loop()
+
+            def _speaking(user_ids: Optional[List[str]]) -> None:
+                if not loop.is_closed():
+                    asyncio.run_coroutine_threadsafe(self._set_speaking(user_ids), loop)
 
             def _drain_stdout() -> None:
                 if not proc or not proc.stdout:
@@ -1920,6 +1986,9 @@ class Plugin:
                     try:
                         ev = json.loads(line)
                         if isinstance(ev, dict):
+                            if ev.get("event") == "speaking":
+                                _speaking(ev.get("user_ids"))
+                                continue
                             st = ev.get("state")
                             msg = ev.get("message")
                             if ev.get("event") == "error":
@@ -1936,6 +2005,7 @@ class Plugin:
                     except Exception:
                         pass
                     decky.logger.info(f"[deckycord-voice] {line}")
+                _speaking(None)  # it ended
 
             threading.Thread(target=_drain_stdout, daemon=True).start()
             return True

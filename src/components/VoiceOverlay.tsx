@@ -1,0 +1,92 @@
+import { FC, useEffect, useState } from "react";
+import { FaMicrophoneSlash, FaVolumeMute } from "react-icons/fa";
+import { getOverlay, onOverlay } from "../api";
+import { useShowOverGame } from "../composition";
+import type { OverlayState, VoiceParticipant } from "../types";
+
+const CORNERS = {
+  "top-left": { top: 0, left: 0, alignItems: "flex-start" },
+  "top-right": { top: 0, right: 0, alignItems: "flex-end" },
+  "bottom-left": { bottom: 0, left: 0, alignItems: "flex-start" },
+  "bottom-right": { bottom: 0, right: 0, alignItems: "flex-end" },
+} as const;
+
+const Avatar: FC<{ person: VoiceParticipant; talking: boolean }> = ({ person, talking }) => {
+  const [broken, setBroken] = useState<string | null>(null);
+  const silent = person.self_mute || person.mute || person.self_deaf || person.deaf;
+  const look = {
+    width: "2.4em",
+    height: "2.4em",
+    borderRadius: "50%",
+    flexShrink: 0,
+    boxShadow: talking ? "0 0 0 0.2em #23a55a" : "0 0 0 0.1em rgba(0,0,0,0.5)",
+    opacity: silent ? 0.6 : 1,
+  };
+  return person.avatar && broken !== person.avatar ? (
+    <img src={person.avatar} style={look} onError={() => setBroken(person.avatar ?? null)} />
+  ) : (
+    <div style={{ ...look, background: "#5865f2", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>
+      {Array.from(person.username)[0]?.toUpperCase() ?? "?"}
+    </div>
+  );
+};
+
+const Person: FC<{ person: VoiceParticipant; talking: boolean; names: boolean }> = ({ person, talking, names }) => {
+  const muted = person.self_mute || person.mute;
+  const deaf = person.self_deaf || person.deaf;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "0.5em" }}>
+      <Avatar person={person} talking={talking} />
+      {(names || muted || deaf) && (
+        <div style={{ display: "flex", alignItems: "center", gap: "0.4em", maxWidth: "14em", padding: "0.2em 0.55em", borderRadius: "0.4em", background: "rgba(0,0,0,0.6)", color: talking ? "#fff" : "#cbd5e1" }}>
+          {names && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{person.username}</span>}
+          {muted && !deaf && <FaMicrophoneSlash color="#f87171" />}
+          {deaf && <FaVolumeMute color="#f87171" />}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const People: FC<{ state: OverlayState; people: VoiceParticipant[] }> = ({ state, people }) => {
+  useShowOverGame(); // only while there is something to see, because it costs the game a little
+  const { position, size, opacity, names } = state.look;
+  return (
+    <div
+      style={{
+        position: "fixed",
+        zIndex: 7000,
+        pointerEvents: "none",
+        display: "flex",
+        flexDirection: "column",
+        gap: "0.5em",
+        padding: "0.9em",
+        fontSize: `${(14 * size) / 100}px`,
+        opacity: opacity / 100,
+        ...(CORNERS[position] ?? CORNERS["top-left"]),
+      }}
+    >
+      {people.map((p) => (
+        <Person key={p.user_id} person={p} talking={state.speaking.includes(p.user_id)} names={names} />
+      ))}
+      {state.more > 0 && <div style={{ padding: "0.2em 0.55em", borderRadius: "0.4em", background: "rgba(0,0,0,0.6)", color: "#cbd5e1" }}>+{state.more}</div>}
+    </div>
+  );
+};
+
+/** Who is in the call and who is talking, in a corner of the screen, also over games. */
+export const VoiceOverlay: FC = () => {
+  const [state, setState] = useState<OverlayState | null>(null);
+  useEffect(() => {
+    let pushed = false;
+    const stop = onOverlay((next) => {
+      pushed = true;
+      setState(next);
+    });
+    getOverlay()
+      .then((first) => !pushed && setState(first))
+      .catch(() => {});
+    return stop;
+  }, []);
+  return state && state.people.length > 0 ? <People state={state} people={state.people} /> : null;
+};

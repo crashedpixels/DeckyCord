@@ -8,7 +8,7 @@ import {
   showModal,
   staticClasses,
 } from "@decky/ui";
-import { definePlugin, toaster } from "@decky/api";
+import { definePlugin, routerHook, toaster } from "@decky/api";
 import {
   FaCheck,
   FaChevronDown,
@@ -38,6 +38,7 @@ import {
 } from "./api";
 import { ChatModal } from "./components/ChatModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { VoiceOverlay } from "./components/VoiceOverlay";
 import { VoicePanel } from "./components/VoicePanel";
 import type {
   DeckyCordSettings,
@@ -557,12 +558,17 @@ const Content: FC = () => {
   );
 };
 
+const OVERLAY = "DeckyCordVoiceOverlay";
+
 export default definePlugin(() => {
+  routerHook.addGlobalComponent(OVERLAY, VoiceOverlay);
   return {
     name: "DeckyCord",
     titleView: <div className={staticClasses.Title}>DeckyCord</div>,
     content: <Content />,
     icon: <FaDiscord />,
-    onDismount() {},
+    onDismount() {
+      routerHook.removeGlobalComponent(OVERLAY);
+    },
   };
 });

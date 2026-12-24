@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce as AesNonce};
@@ -78,6 +78,39 @@ fn emit_state(state: &str, message: Option<String>) {
         mode: None,
         dave_version: None,
     });
+}
+
+/// When each person was last heard, by user id.
+type Heard = Arc<std::sync::Mutex<HashMap<u64, Instant>>>;
+
+const SPEAKING_HOLD: Duration = Duration::from_millis(300);
+const HEARD_PEAK: u16 = 60; // Discord only sends sound while someone talks, then a few silent frames
+const OWN_VOICE_PEAK: u16 = 900; // the microphone always runs, so leave out its noise
+
+fn is_loud(pcm: &[i16], peak: u16) -> bool {
+    pcm.iter().any(|s| s.unsigned_abs() > peak)
+}
+
+fn note_heard(heard: &Heard, user_id: u64) {
+    if let Ok(mut people) = heard.lock() {
+        people.insert(user_id, Instant::now());
+    }
+}
+
+/// Everyone heard a moment ago, in a fixed order.
+fn speaking_now(heard: &Heard) -> Vec<String> {
+    let Ok(mut people) = heard.lock() else {
+        return Vec::new();
+    };
+    people.retain(|_, at| at.elapsed() < SPEAKING_HOLD);
+    let mut ids: Vec<u64> = people.keys().copied().collect();
+    ids.sort_unstable();
+    ids.iter().map(u64::to_string).collect()
+}
+
+/// None means it can't be known, because there is no call here.
+fn emit_speaking(user_ids: Option<&[String]>) {
+    println!("{}", json!({ "event": "speaking", "user_ids": user_ids }));
 }
 
 fn emit_error(msg: impl Into<String>) {
@@ -382,6 +415,7 @@ async fn run_voice_session(
     let ssrc_to_user: Arc<Mutex<HashMap<u32, u64>>> = Arc::new(Mutex::new(HashMap::new()));
     let dave_session: Arc<Mutex<Option<DaveSession>>> = Arc::new(Mutex::new(None));
     let mut dave_version: u16 = 0;
+    let heard: Heard = Arc::default();
 
     let channel_id_u64 = cfg.channel_id.parse::<u64>().unwrap_or(0);
     let user_id_u64 = cfg.user_id.parse::<u64>().unwrap_or(0);
@@ -583,6 +617,21 @@ async fn run_voice_session(
                                         }));
                                     }
 
+                                    // Tell the plugin who is talking, whenever that changes
+                                    let said = heard.clone();
+                                    media_tasks.push(tokio::spawn(async move {
+                                        let mut ticker = tokio::time::interval(Duration::from_millis(100));
+                                        let mut before: Option<Vec<String>> = None;
+                                        loop {
+                                            ticker.tick().await;
+                                            let now = speaking_now(&said);
+                                            if before.as_ref() != Some(&now) {
+                                                emit_speaking(Some(&now));
+                                                before = Some(now);
+                                            }
+                                        }
+                                    }));
+
                                     // Mark speaking
                                     let speaking = json!({
                                         "op": 5,
@@ -600,6 +649,7 @@ async fn run_voice_session(
                                     let rx_deaf = deafened.clone();
                                     let rx_dave = dave_session.clone();
                                     let rx_map = ssrc_to_user.clone();
+                                    let rx_heard = heard.clone();
                                     let c_rx_udp = rx_udp_cnt.clone();
                                     let c_rx_aead = rx_aead_ok.clone();
                                     let c_rx_dok = rx_dave_ok.clone();
@@ -631,7 +681,8 @@ async fn run_voice_session(
                                             c_rx_aead.fetch_add(1, Ordering::Relaxed);
 
                                             // Decrypt DAVE E2EE frame if active for this sender
-                                            if let Some(uid) = rx_map.lock().await.get(&pkt_ssrc).copied() {
+                                            let sender = rx_map.lock().await.get(&pkt_ssrc).copied();
+                                            if let Some(uid) = sender {
                                                 let mut dave_guard = rx_dave.lock().await;
                                                 if let Some(ds) = dave_guard.as_mut() {
                                                     if ds.can_passthrough(uid) {
@@ -659,6 +710,9 @@ async fn run_voice_session(
                                             });
                                             if let Ok(samples) = decoder.decode(&opus_pkt, &mut pcm_out, false) {
                                                 c_rx_opus.fetch_add(1, Ordering::Relaxed);
+                                                if let Some(uid) = sender.filter(|_| is_loud(&pcm_out[..samples * CHANNELS], HEARD_PEAK)) {
+                                                    note_heard(&rx_heard, uid);
+                                                }
                                                 if let Some(stdin) = play_stdin.as_mut() {
                                                     let bytes: Vec<u8> = pcm_out[..samples * CHANNELS]
                                                         .iter()
@@ -677,6 +731,7 @@ async fn run_voice_session(
                                     let tx_mute = muted.clone();
                                     let tx_deaf = deafened.clone();
                                     let tx_dave = dave_session.clone();
+                                    let tx_heard = heard.clone();
                                     let c_tx_pcm = tx_pcm_cnt.clone();
                                     let c_tx_udp = tx_udp_cnt.clone();
                                     media_tasks.push(tokio::spawn(async move {
@@ -711,6 +766,9 @@ async fn run_voice_session(
                                             }
                                             for (i, chunk) in pcm_bytes.chunks_exact(2).enumerate() {
                                                 pcm_i16[i] = i16::from_le_bytes([chunk[0], chunk[1]]);
+                                            }
+                                            if is_loud(&pcm_i16, OWN_VOICE_PEAK) {
+                                                note_heard(&tx_heard, user_id_u64);
                                             }
                                             let Ok(encoded_len) = encoder.encode(&pcm_i16, &mut opus_out) else {
                                                 continue;
@@ -887,6 +945,7 @@ async fn run_voice_session(
         t.abort();
     }
     writer_task.abort();
+    emit_speaking(None);
     emit_state("disconnected", None);
 }
 
@@ -973,5 +1032,22 @@ async fn main() {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_count_as_talking_for_a_moment() {
+        assert!(is_loud(&[0, -1000], 900));
+        assert!(!is_loud(&[0, 5, -60], HEARD_PEAK));
+        let heard: Heard = Arc::default();
+        note_heard(&heard, 20);
+        note_heard(&heard, 3);
+        assert_eq!(speaking_now(&heard), ["3", "20"]);
+        heard.lock().unwrap().insert(3, Instant::now() - SPEAKING_HOLD * 2);
+        assert_eq!(speaking_now(&heard), ["20"]);
     }
 }
