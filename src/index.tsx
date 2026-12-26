@@ -277,12 +277,12 @@ const Content: FC = () => {
           >
             <span>
               Status:{" "}
-              <strong style={{ color: status.connected ? "#4ade80" : "#f87171" }}>
+              <strong style={{ color: status.connected ? "#8fbb57" : "#ec5f6c" }}>
                 {status.status}
               </strong>
             </span>
             {status.user && (
-              <span style={{ color: "#9ba3b0" }}>
+              <span style={{ color: "#bdc3c7" }}>
                 {status.user.global_name}
               </span>
             )}
@@ -291,7 +291,7 @@ const Content: FC = () => {
 
         {status.last_error && (
           <PanelSectionRow>
-            <div style={{ fontSize: "12px", color: "#f87171", wordBreak: "break-word" }}>
+            <div style={{ fontSize: "12px", color: "#ec5f6c", wordBreak: "break-word" }}>
               {status.last_error}
             </div>
           </PanelSectionRow>
@@ -299,7 +299,7 @@ const Content: FC = () => {
 
         {!hasToken && (
           <PanelSectionRow>
-            <div style={{ fontSize: "12px", color: "#fbbf24", padding: "2px 0" }}>
+            <div style={{ fontSize: "12px", color: "#d9954f", padding: "2px 0" }}>
               Click here to log in
             </div>
           </PanelSectionRow>
@@ -351,7 +351,7 @@ const Content: FC = () => {
                     layout="below"
                     icon={
                       selectedGuildId === DM_GUILD_ID ? (
-                        <FaCheck color="#4ade80" />
+                        <FaCheck color="#8fbb57" />
                       ) : (
                         <FaComments />
                       )
@@ -390,7 +390,7 @@ const Content: FC = () => {
                         >
                           <span style={{ flexShrink: 0, display: "inline-flex" }}>
                             {isSelected ? (
-                              <FaCheck color="#4ade80" />
+                              <FaCheck color="#8fbb57" />
                             ) : (
                               <FaDiscord />
                             )}
@@ -418,9 +418,9 @@ const Content: FC = () => {
                           onClick={() => toggleFavoriteGuild(g.id)}
                         >
                           {isFav ? (
-                            <FaStar color="#fbbf24" size={14} />
+                            <FaStar color="#f2c21b" size={14} />
                           ) : (
-                            <FaRegStar color="#9ba3b0" size={14} />
+                            <FaRegStar color="#bdc3c7" size={14} />
                           )}
                         </DialogButton>
                       </Focusable>
@@ -468,7 +468,7 @@ const Content: FC = () => {
                     <PanelSectionRow key={ch.id}>
                       <ButtonItem
                         layout="below"
-                        icon={<FaVolumeUp color={isActive ? "#4ade80" : undefined} />}
+                        icon={<FaVolumeUp color={isActive ? "#8fbb57" : undefined} />}
                         description={
                           isActive
                             ? "Connected"
@@ -525,7 +525,7 @@ const Content: FC = () => {
             {showTextChannels &&
               (textChannels.length === 0 ? (
                 <PanelSectionRow>
-                  <div style={{ fontSize: "12px", color: "#9ba3b0" }}>
+                  <div style={{ fontSize: "12px", color: "#bdc3c7" }}>
                     No accessible{" "}
                     {selectedGuildId === DM_GUILD_ID
                       ? "direct messages."
