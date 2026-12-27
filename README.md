@@ -10,7 +10,7 @@ DeckyCord does **not** log in to your Discord account or act in place of the Dis
 - **Audio:** choose your microphone and output device and set their volumes. These are Discord's own voice settings.
 - **Channel preview:** read a text channel's recent messages, with live updates (read-only). **Reply in Discord** switches the Discord app to that channel so you can type there.
 - **Voice overlay:** who's in the call, who's muted and who's talking, in a corner of the screen, also over games. Set the corner, size and opacity, or show only whoever is talking.
-- **Notifications:** Discord's message notifications appear as Steam toasts, from every server or only the one you have open. **Recent Messages** opens the channels and direct messages they came from.
+- **Notifications:** Discord's message notifications appear as Steam toasts, from every server or only the one you have open. **Recent messages** opens the channels and direct messages they came from.
 - **Background Discord:** Discord is started minimized automatically when needed.
 - **Favorite servers:** pin servers to the top of the list.
 
@@ -28,7 +28,7 @@ You only do this once. Do it in Desktop Mode or from a phone or PC.
    - copy the **Client ID**
    - reset the **Client Secret** and copy it
    - add `http://localhost` under **Redirects** and save
-4. In Game Mode, open DeckyCord in the Quick Access Menu, then **Set up DeckyCord**. Paste the Client ID and Secret, then press **Save & connect**.
+4. In Game Mode, open DeckyCord in the Quick Access Menu, then **Set up DeckyCord**. Paste the Client ID and Secret, then press **Save and connect**.
 5. Discord shows an **Authorize** prompt. Press the Steam button, switch to Discord and approve it. DeckyCord remembers this. You won't be asked again unless you press **Authorize again**.
 
 **Arch/CachyOS tip:** if Discord ever won't start in Game Mode, it's probably showing its "update available" window, which you can't see there. Press **Fix "update available" blocking Discord (Arch)** in DeckyCord's settings. It sets Discord's own `SKIP_HOST_UPDATE` option in `~/.config/discord/settings.json`.

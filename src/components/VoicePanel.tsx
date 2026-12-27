@@ -42,7 +42,7 @@ export const VoicePanel: FC<{ status: DeckyCordStatus }> = ({ status }) => {
           icon={muted ? <FaMicrophoneSlash color={BAD} /> : <FaMicrophone color={OK} />}
           onClick={async () => report(await setVoiceSettings(vs?.deaf ? { mute: false, deaf: false } : { mute: !vs?.mute }))}
         >
-          {muted ? "Unmute Mic" : "Mute Mic"}
+          {muted ? "Unmute mic" : "Mute mic"}
         </ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
@@ -58,7 +58,7 @@ export const VoicePanel: FC<{ status: DeckyCordStatus }> = ({ status }) => {
       {vc && (
         <PanelSectionRow>
           <ButtonItem layout="below" icon={<FaPhoneSlash color={BAD} />} onClick={async () => report(await leaveVoice())}>
-            Leave Voice Channel
+            Leave voice channel
           </ButtonItem>
         </PanelSectionRow>
       )}

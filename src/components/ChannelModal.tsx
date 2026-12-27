@@ -1,6 +1,7 @@
 import { FC, useEffect, useRef, useState } from "react";
 import { DialogButton, Focusable, ModalRoot } from "@decky/ui";
 import { toaster } from "@decky/api";
+import { FaPaperclip } from "react-icons/fa";
 import {
   closeChannel,
   onMessage,
@@ -90,7 +91,7 @@ export const ChannelModal: FC<Props> = ({ channelId, channelName, closeModal }) 
           padding: "8px",
         }}
       >
-        {loading && <div style={{ opacity: 0.7 }}>Loading...</div>}
+        {loading && <div style={{ opacity: 0.7 }}>Loading…</div>}
         {error && <div style={{ color: "#ec5f6c" }}>{error}</div>}
         {!loading && !error && messages.length === 0 && <div style={{ opacity: 0.7 }}>No recent messages.</div>}
         {messages.map((m) => (
@@ -102,7 +103,7 @@ export const ChannelModal: FC<Props> = ({ channelId, channelName, closeModal }) 
             <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
               {m.content}
               {m.attachments.map((a) => (
-                <div key={a.url} style={{ opacity: 0.7 }}>📎 {a.filename}</div>
+                <div key={a.url} style={{ opacity: 0.7 }}><FaPaperclip size={11} /> {a.filename}</div>
               ))}
             </div>
           </div>

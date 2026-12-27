@@ -103,7 +103,7 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
         />
         <Focusable style={{ display: "flex", gap: "8px", marginTop: "8px" }} flow-children="horizontal">
           <DialogButton disabled={saving} onClick={save}>
-            {saving ? "Saving..." : "Save & connect"}
+            {saving ? "Saving…" : "Save and connect"}
           </DialogButton>
           <DialogButton
             disabled={!settings?.authorized}

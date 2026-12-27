@@ -15,7 +15,7 @@ const BAD = "#ec5f6c";
 
 const INITIAL: DeckyCordStatus = {
   state: "connecting",
-  message: "Loading...",
+  message: "Loading…",
   user: null,
   voice_settings: null,
   voice_channel: null,
@@ -109,7 +109,7 @@ const Content: FC = () => {
 
   const voiceChannels = channels.filter((c) => c.is_voice);
   const textChannels = channels.filter((c) => !c.is_voice);
-  const note = listError || (loading ? "Loading channels..." : guilds.length ? null : "No servers.");
+  const note = listError || (loading ? "Loading channels…" : guilds.length ? null : "No servers.");
 
   return (
     <>
@@ -122,7 +122,7 @@ const Content: FC = () => {
         </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" icon={<FaCog />} onClick={() => showModal(<SettingsModal status={status} />)}>
-            {status.state === "setup" ? "Set Up DeckyCord" : "Settings & Audio"}
+            {status.state === "setup" ? "Set up DeckyCord" : "Settings and audio"}
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
@@ -170,7 +170,7 @@ const Content: FC = () => {
             </PanelSectionRow>
           )}
           {voiceChannels.length > 0 && (
-            <Group icon={<FaVolumeUp />} label={`Voice Channels (${voiceChannels.length})`}>
+            <Group icon={<FaVolumeUp />} label={`Voice channels (${voiceChannels.length})`}>
               {voiceChannels.map((c) => {
                 const here = status.voice_channel?.id === c.id;
                 return (
@@ -184,7 +184,7 @@ const Content: FC = () => {
             </Group>
           )}
           {textChannels.length > 0 && (
-            <Group icon={<FaHashtag />} label={`Text Channels (${textChannels.length})`}>
+            <Group icon={<FaHashtag />} label={`Text channels (${textChannels.length})`}>
               {textChannels.map((c) => (
                 <PanelSectionRow key={c.id}>
                   <ButtonItem layout="below" icon={<FaHashtag />} onClick={() => openChannel(c.id, c.name)}>
@@ -198,7 +198,7 @@ const Content: FC = () => {
       )}
 
       {connected && status.recent.length > 0 && (
-        <PanelSection title="Recent Messages">
+        <PanelSection title="Recent messages">
           {status.recent.map((r) => (
             <PanelSectionRow key={r.id}>
               <ButtonItem layout="below" icon={<FaBell />} onClick={() => openChannel(r.id, r.name)}>

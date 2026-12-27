@@ -26,7 +26,7 @@ export const OverlaySettings: FC = () => {
   return (
     <>
         <ToggleField
-          label="Show Who's in the Call"
+          label="Show who's in the call"
           description={
             canShowOverGames
               ? "In a corner of the screen while you're in a voice channel, also over games"
@@ -46,7 +46,7 @@ export const OverlaySettings: FC = () => {
         <SliderField label="Opacity" value={settings.overlay_opacity} min={20} max={100} step={10} valueSuffix="%" showValue disabled={off} onChange={(val) => save({ overlay_opacity: val })} />
         <ToggleField label="Names" checked={settings.overlay_names} disabled={off} onChange={(val) => save({ overlay_names: val })} />
         <ToggleField
-          label="Only Whoever Is Talking"
+          label="Only whoever is talking"
           description="Everyone else stays hidden until they speak"
           checked={settings.overlay_speaking_only}
           disabled={off}

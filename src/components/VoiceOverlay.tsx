@@ -19,7 +19,7 @@ const Avatar: FC<{ person: VoiceParticipant; talking: boolean }> = ({ person, ta
     height: "2.4em",
     borderRadius: "50%",
     flexShrink: 0,
-    boxShadow: talking ? "0 0 0 0.2em #23a55a" : "0 0 0 0.1em rgba(0,0,0,0.5)",
+    boxShadow: talking ? "0 0 0 0.2em #8fbb57" : "0 0 0 0.1em rgba(0,0,0,0.5)",
     opacity: silent ? 0.6 : 1,
   };
   return person.avatar && broken !== person.avatar ? (
@@ -38,10 +38,10 @@ const Person: FC<{ person: VoiceParticipant; talking: boolean; names: boolean }>
     <div style={{ display: "flex", alignItems: "center", gap: "0.5em" }}>
       <Avatar person={person} talking={talking} />
       {(names || muted || deaf) && (
-        <div style={{ display: "flex", alignItems: "center", gap: "0.4em", maxWidth: "14em", padding: "0.2em 0.55em", borderRadius: "0.4em", background: "rgba(0,0,0,0.6)", color: talking ? "#fff" : "#cbd5e1" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.4em", maxWidth: "14em", padding: "0.2em 0.55em", borderRadius: "0.4em", background: "rgba(0,0,0,0.6)", color: talking ? "#fff" : "#bdc3c7" }}>
           {names && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{person.username}</span>}
-          {muted && !deaf && <FaMicrophoneSlash color="#f87171" />}
-          {deaf && <FaVolumeMute color="#f87171" />}
+          {muted && !deaf && <FaMicrophoneSlash color="#ec5f6c" />}
+          {deaf && <FaVolumeMute color="#ec5f6c" />}
         </div>
       )}
     </div>
@@ -69,7 +69,7 @@ const People: FC<{ state: OverlayState; people: VoiceParticipant[] }> = ({ state
       {people.map((p) => (
         <Person key={p.user_id} person={p} talking={state.speaking.includes(p.user_id)} names={names} />
       ))}
-      {state.more > 0 && <div style={{ padding: "0.2em 0.55em", borderRadius: "0.4em", background: "rgba(0,0,0,0.6)", color: "#cbd5e1" }}>+{state.more}</div>}
+      {state.more > 0 && <div style={{ padding: "0.2em 0.55em", borderRadius: "0.4em", background: "rgba(0,0,0,0.6)", color: "#bdc3c7" }}>+{state.more}</div>}
     </div>
   );
 };
