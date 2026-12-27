@@ -1,574 +1,229 @@
-import { FC, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ButtonItem,
-  DialogButton,
-  Focusable,
-  PanelSection,
-  PanelSectionRow,
-  showModal,
-  staticClasses,
-} from "@decky/ui";
+import { FC, ReactNode, useEffect, useState } from "react";
+import { ButtonItem, DialogButton, Focusable, PanelSection, PanelSectionRow, showModal, staticClasses } from "@decky/ui";
 import { definePlugin, routerHook, toaster } from "@decky/api";
-import {
-  FaCheck,
-  FaChevronDown,
-  FaChevronUp,
-  FaCog,
-  FaComments,
-  FaDiscord,
-  FaHashtag,
-  FaRegStar,
-  FaStar,
-  FaServer,
-  FaVolumeUp,
-} from "react-icons/fa";
-import {
-  getChannels,
-  getDmChannels,
-  getGuilds,
-  getSettings,
-  getStatus,
-  getVoiceParticipants,
-  joinVoiceChannel,
-  onDiscordMessage,
-  onDiscordStatus,
-  onGuildsUpdated,
-  onVoiceStateUpdated,
-  updateSettings,
-} from "./api";
-import { ChatModal } from "./components/ChatModal";
+import { FaBell, FaCheck, FaChevronDown, FaChevronUp, FaCog, FaDiscord, FaHashtag, FaRegStar, FaServer, FaStar, FaVolumeUp } from "react-icons/fa";
+import { getChannels, getGuilds, getSettings, getStatus, joinVoice, onNotification, onStatus, updateSettings } from "./api";
+import { ChannelModal } from "./components/ChannelModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { VoiceOverlay } from "./components/VoiceOverlay";
 import { VoicePanel } from "./components/VoicePanel";
-import type {
-  DeckyCordSettings,
-  DiscordChannel,
-  DiscordGuild,
-  DiscordStatus,
-  VoiceParticipant,
-} from "./types";
+import type { DeckyCordStatus, DiscordChannel, DiscordGuild } from "./types";
 
-const DM_GUILD_ID = "__DM__";
+const OK = "#8fbb57";
+const WARN = "#d9954f";
+const BAD = "#ec5f6c";
+
+const INITIAL: DeckyCordStatus = {
+  state: "connecting",
+  message: "Loading...",
+  user: null,
+  voice_settings: null,
+  voice_channel: null,
+  voice_connection: null,
+  recent: [],
+};
+
+/** A button that opens and closes the list below it. */
+const Group: FC<{ icon: ReactNode; label: string; children: ReactNode }> = ({ icon, label, children }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <PanelSectionRow>
+        <ButtonItem layout="below" icon={icon} onClick={() => setOpen(!open)}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            {label}
+            {open ? <FaChevronUp size={11} /> : <FaChevronDown size={11} />}
+          </span>
+        </ButtonItem>
+      </PanelSectionRow>
+      {open && children}
+    </>
+  );
+};
+
+const openChannel = (id: string, name: string) => showModal(<ChannelModal channelId={id} channelName={name} />);
+
+const join = async (channel: DiscordChannel) => {
+  const res = await joinVoice(channel.id);
+  if (!res.ok) toaster.toast({ title: "DeckyCord", body: res.error || "Could not join." });
+};
 
 const Content: FC = () => {
-  const [status, setStatus] = useState<DiscordStatus>({
-    connected: false,
-    status: "Loading...",
-    last_error: null,
-    user: null,
-    active_voice: {
-      guild_id: null,
-      channel_id: null,
-      channel_name: null,
-      self_mute: false,
-      self_deaf: false,
-    },
-    companion_running: false,
-  });
-
-  const [showServerPicker, setShowServerPicker] = useState<boolean>(false);
-  const [showVoiceChannels, setShowVoiceChannels] = useState<boolean>(false);
-  const [showTextChannels, setShowTextChannels] = useState<boolean>(false);
-
+  const [status, setStatus] = useState<DeckyCordStatus>(INITIAL);
   const [guilds, setGuilds] = useState<DiscordGuild[]>([]);
-  const [selectedGuildId, setSelectedGuildId] = useState<string>(DM_GUILD_ID);
+  const [guildId, setGuildId] = useState<string | null>(null);
   const [channels, setChannels] = useState<DiscordChannel[]>([]);
-  const [participants, setParticipants] = useState<VoiceParticipant[]>([]);
-  const [notifyMessages, setNotifyMessages] = useState<boolean>(true);
-  const [notifyCurrentServerOnly, setNotifyCurrentServerOnly] =
-    useState<boolean>(false);
-  const [notifyAlwaysDms, setNotifyAlwaysDms] = useState<boolean>(false);
-  const [hasToken, setHasToken] = useState<boolean>(false);
-  const [favoriteGuilds, setFavoriteGuilds] = useState<string[]>([]);
-  const [serverListSnapshot, setServerListSnapshot] = useState<DiscordGuild[]>([]);
-
-  const didAutoSelectGuildRef = useRef<boolean>(false);
-  const selectedGuildIdRef = useRef<string>(selectedGuildId);
-  selectedGuildIdRef.current = selectedGuildId;
-
-  const applySettings = (cfg: DeckyCordSettings) => {
-    setHasToken(Boolean(cfg.has_token));
-    setFavoriteGuilds(Array.isArray(cfg.favorite_guilds) ? cfg.favorite_guilds : []);
-    setNotifyMessages(cfg.notify_messages ?? true);
-    setNotifyCurrentServerOnly(Boolean(cfg.notify_current_server_only));
-    setNotifyAlwaysDms(Boolean(cfg.notify_always_dms));
-  };
-
-  const openSettingsModal = () => {
-    showModal(
-      <SettingsModal
-        companionRunning={Boolean(status.companion_running)}
-        onSettingsChanged={(cfg) => {
-          applySettings(cfg);
-          refreshAll();
-        }}
-      />
-    );
-  };
-
-  const refreshAll = async () => {
-    try {
-      const [st, cfg, gList] = await Promise.all([
-        getStatus(),
-        getSettings(),
-        getGuilds(),
-      ]);
-      setStatus(st);
-      applySettings(cfg);
-      setGuilds(gList);
-      if (!didAutoSelectGuildRef.current && gList.length > 0) {
-        didAutoSelectGuildRef.current = true;
-        setSelectedGuildId(gList[0].id);
-      }
-
-    } catch (err) {
-      toaster.toast({ title: "DeckyCord", body: `Init error: ${String(err)}` });
-    }
-  };
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const connected = status.state === "connected";
 
   useEffect(() => {
-    refreshAll();
-
-    const unsubStatus = onDiscordStatus((next) => setStatus(next));
-    const unsubGuilds = onGuildsUpdated((list) => {
-      setGuilds(list);
-      if (!didAutoSelectGuildRef.current && list.length > 0) {
-        didAutoSelectGuildRef.current = true;
-        setSelectedGuildId(list[0].id);
-      }
-    });
-    const unsubVoice = onVoiceStateUpdated((payload) => {
-      if (payload.guild_id === selectedGuildIdRef.current) {
-        setParticipants(payload.participants);
-      }
-    });
-
-    return () => {
-      unsubStatus();
-      unsubGuilds();
-      unsubVoice();
-    };
+    getStatus().then(setStatus);
+    return onStatus(setStatus);
   }, []);
 
   useEffect(() => {
-    const unsubMsg = onDiscordMessage((msg) => {
-      if (!notifyMessages) return;
-      if (msg.author_id === status.user?.id) return;
-      const isDm = msg.guild_id === null || msg.guild_id === undefined;
-      if (notifyCurrentServerOnly) {
-        if (isDm) {
-          if (!notifyAlwaysDms && selectedGuildId !== DM_GUILD_ID) return;
-        } else if (msg.guild_id !== selectedGuildId) {
-          return;
-        }
-      }
-      toaster.toast({
-        title: `Discord • ${msg.author_name}`,
-        body: msg.content || "[Attachment]",
-      });
-    });
-    return () => unsubMsg();
-  }, [notifyMessages, notifyCurrentServerOnly, notifyAlwaysDms, selectedGuildId, status.user?.id]);
+    if (!connected) return;
+    let active = true;
+    Promise.all([getGuilds(), getSettings()])
+      .then(([res, settings]) => {
+        if (!active) return;
+        const list = res.guilds || [];
+        setListError(res.ok ? null : res.error || "Could not load servers.");
+        setFavorites(settings.favorite_guilds);
+        setGuilds(list);
+        setGuildId((list.find((g) => g.id === settings.current_guild) || list[0])?.id ?? null);
+      })
+      .catch((e) => active && setListError(String(e)));
+    return () => {
+      active = false;
+    };
+  }, [connected]);
 
   useEffect(() => {
-    if (!status.connected) {
-      setChannels([]);
-      setParticipants([]);
-      return;
-    }
-    if (selectedGuildId === DM_GUILD_ID) {
-      getDmChannels()
-        .then((list) => setChannels(list || []))
-        .catch(() => setChannels([]));
-      setParticipants([]);
-    } else {
-      getChannels(selectedGuildId)
-        .then((list) => setChannels(list || []))
-        .catch(() => setChannels([]));
-      getVoiceParticipants(selectedGuildId)
-        .then((list) => setParticipants(list || []))
-        .catch(() => setParticipants([]));
-    }
-  }, [selectedGuildId, status.connected]);
+    setChannels([]);
+    if (!connected || !guildId) return;
+    let active = true; // a slow answer for the previous server must not replace this one's
+    updateSettings({ current_guild: guildId }).catch(() => {});
+    setLoading(true);
+    getChannels(guildId)
+      .then((res) => {
+        if (!active) return;
+        setListError(res.ok ? null : res.error || "Could not load channels.");
+        setChannels(res.channels || []);
+      })
+      .catch((e) => active && setListError(String(e)))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [connected, guildId]);
 
-  const currentGuildName = useMemo(() => {
-    if (selectedGuildId === DM_GUILD_ID) return "Direct Messages";
-    return guilds.find((g) => g.id === selectedGuildId)?.name || "Server";
-  }, [guilds, selectedGuildId]);
-
-  const textChannels = useMemo(
-    () =>
-      channels.filter(
-        (c) => c.type === 0 || c.type === 1 || c.type === 3 || c.type === 5
-      ),
-    [channels]
-  );
-
-  const voiceChannels = useMemo(
-    () => channels.filter((c) => c.type === 2 || c.type === 13),
-    [channels]
-  );
-
-  const openChat = (channel: DiscordChannel) => {
-    showModal(<ChatModal channel={channel} guildName={currentGuildName} />);
+  const toggleFavorite = (id: string) => {
+    const next = favorites.includes(id) ? favorites.filter((g) => g !== id) : [...favorites, id];
+    setFavorites(next);
+    updateSettings({ favorite_guilds: next }).catch(() => {});
   };
 
-  const handleJoinVoice = async (channel: DiscordChannel) => {
-    if (!channel.guild_id) return;
-    const res = await joinVoiceChannel(
-      channel.guild_id,
-      channel.id,
-      channel.name
-    );
-    if (!res.ok) {
-      toaster.toast({
-        title: "DeckyCord",
-        body: res.error || "Failed to join voice channel.",
-      });
-    }
-  };
-
-  const sortGuildsByFavorite = (list: DiscordGuild[], favIds: string[]) => {
-    const favSet = new Set(favIds);
-    const favs = list.filter((g) => favSet.has(g.id));
-    const rest = list.filter((g) => !favSet.has(g.id));
-    return [...favs, ...rest];
-  };
-
-  const toggleServerPicker = () => {
-    if (!showServerPicker) {
-      setServerListSnapshot(sortGuildsByFavorite(guilds, favoriteGuilds));
-      setShowServerPicker(true);
-    } else {
-      setShowServerPicker(false);
-    }
-  };
-
-  const toggleFavoriteGuild = async (guildId: string) => {
-    const nextFavs = favoriteGuilds.includes(guildId)
-      ? favoriteGuilds.filter((id) => id !== guildId)
-      : [...favoriteGuilds, guildId];
-    setFavoriteGuilds(nextFavs);
-    try {
-      await updateSettings({ favorite_guilds: nextFavs });
-    } catch {
-      // Ignore transient error
-    }
-  };
-
-  const selectServer = (id: string) => {
-    didAutoSelectGuildRef.current = true;
-    setSelectedGuildId(id);
-    setShowServerPicker(false);
-  };
+  const voiceChannels = channels.filter((c) => c.is_voice);
+  const textChannels = channels.filter((c) => !c.is_voice);
+  const note = listError || (loading ? "Loading channels..." : guilds.length ? null : "No servers.");
 
   return (
     <>
       <PanelSection title="Connection">
         <PanelSectionRow>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              fontSize: "13px",
-              padding: "4px 0",
-            }}
-          >
-            <span>
-              Status:{" "}
-              <strong style={{ color: status.connected ? "#8fbb57" : "#ec5f6c" }}>
-                {status.status}
-              </strong>
-            </span>
-            {status.user && (
-              <span style={{ color: "#bdc3c7" }}>
-                {status.user.global_name}
-              </span>
-            )}
+          <div style={{ fontSize: "13px", padding: "4px 0", overflowWrap: "anywhere", color: connected ? OK : status.state === "error" ? BAD : WARN }}>
+            {status.message}
+            {connected && status.user && <div style={{ color: "#bdc3c7" }}>{status.user.global_name}</div>}
           </div>
         </PanelSectionRow>
-
-        {status.last_error && (
-          <PanelSectionRow>
-            <div style={{ fontSize: "12px", color: "#ec5f6c", wordBreak: "break-word" }}>
-              {status.last_error}
-            </div>
-          </PanelSectionRow>
-        )}
-
-        {!hasToken && (
-          <PanelSectionRow>
-            <div style={{ fontSize: "12px", color: "#d9954f", padding: "2px 0" }}>
-              Click here to log in
-            </div>
-          </PanelSectionRow>
-        )}
-
         <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            icon={<FaCog />}
-            description="Account, Mic/Output & Notifications"
-            onClick={openSettingsModal}
-          >
-            Settings & Audio
+          <ButtonItem layout="below" icon={<FaCog />} onClick={() => showModal(<SettingsModal status={status} />)}>
+            {status.state === "setup" ? "Set Up DeckyCord" : "Settings & Audio"}
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
 
-      <VoicePanel
-        activeVoice={status.active_voice}
-        companionRunning={Boolean(status.companion_running)}
-        participants={participants}
-      />
+      {connected && <VoicePanel status={status} />}
 
-      {status.connected && (
-        <>
-          <PanelSection title="Server / DMs">
+      {connected && (
+        <PanelSection title="Servers">
+          {guilds.length > 0 && (
             <PanelSectionRow>
-              <ButtonItem
-                layout="below"
-                icon={<FaServer />}
-                description="Tap to switch server or Direct Messages"
-                onClick={toggleServerPicker}
-              >
+              <ButtonItem layout="below" icon={<FaServer />} onClick={() => setPicking(!picking)}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  {currentGuildName}
-                  {showServerPicker ? (
-                    <FaChevronUp size={11} />
-                  ) : (
-                    <FaChevronDown size={11} />
-                  )}
+                  {guilds.find((g) => g.id === guildId)?.name || "Choose a server"}
+                  {picking ? <FaChevronUp size={11} /> : <FaChevronDown size={11} />}
                 </span>
               </ButtonItem>
             </PanelSectionRow>
-
-            {showServerPicker && (
-              <>
-                <PanelSectionRow>
-                  <ButtonItem
-                    layout="below"
-                    icon={
-                      selectedGuildId === DM_GUILD_ID ? (
-                        <FaCheck color="#8fbb57" />
-                      ) : (
-                        <FaComments />
-                      )
-                    }
-                    onClick={() => selectServer(DM_GUILD_ID)}
-                  >
-                    Direct Messages
-                  </ButtonItem>
-                </PanelSectionRow>
-                {(serverListSnapshot.length > 0 ? serverListSnapshot : guilds).map((g) => {
-                  const isFav = favoriteGuilds.includes(g.id);
-                  const isSelected = selectedGuildId === g.id;
-                  return (
-                    <PanelSectionRow key={g.id}>
-                      <Focusable
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          width: "100%",
-                          padding: "2px 0",
-                        }}
-                      >
-                        <DialogButton
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "8px",
-                            padding: "8px 10px",
-                            textAlign: "left",
-                            overflow: "hidden",
-                          }}
-                          onClick={() => selectServer(g.id)}
-                        >
-                          <span style={{ flexShrink: 0, display: "inline-flex" }}>
-                            {isSelected ? (
-                              <FaCheck color="#8fbb57" />
-                            ) : (
-                              <FaDiscord />
-                            )}
-                          </span>
-                          <span
-                            style={{
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {g.name}
-                          </span>
-                        </DialogButton>
-                        <DialogButton
-                          style={{
-                            flexShrink: 0,
-                            minWidth: "40px",
-                            width: "40px",
-                            padding: "8px 0",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                          onClick={() => toggleFavoriteGuild(g.id)}
-                        >
-                          {isFav ? (
-                            <FaStar color="#f2c21b" size={14} />
-                          ) : (
-                            <FaRegStar color="#bdc3c7" size={14} />
-                          )}
-                        </DialogButton>
-                      </Focusable>
-                    </PanelSectionRow>
-                  );
-                })}
-              </>
-            )}
-          </PanelSection>
-
-          {voiceChannels.length > 0 && (
-            <PanelSection>
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  icon={<FaVolumeUp />}
-                  onClick={() => setShowVoiceChannels((prev) => !prev)}
-                >
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      width: "100%",
-                      gap: "6px",
+          )}
+          {picking &&
+            guilds.map((g) => (
+              <PanelSectionRow key={g.id}>
+                <Focusable style={{ display: "flex", alignItems: "center", gap: "6px", padding: "2px 0" }} flow-children="horizontal">
+                  <DialogButton
+                    style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "8px", padding: "8px 10px", textAlign: "left" }}
+                    onClick={() => {
+                      setGuildId(g.id);
+                      setPicking(false);
                     }}
                   >
-                    <span>Voice Channels ({voiceChannels.length})</span>
-                    {showVoiceChannels ? (
-                      <FaChevronUp size={11} />
-                    ) : (
-                      <FaChevronDown size={11} />
-                    )}
-                  </span>
-                </ButtonItem>
+                    <span style={{ flexShrink: 0, display: "inline-flex" }}>{g.id === guildId ? <FaCheck color={OK} /> : <FaDiscord />}</span>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.name}</span>
+                  </DialogButton>
+                  <DialogButton
+                    style={{ flexShrink: 0, minWidth: "40px", width: "40px", padding: "8px 0", display: "flex", justifyContent: "center" }}
+                    onClick={() => toggleFavorite(g.id)}
+                  >
+                    {favorites.includes(g.id) ? <FaStar color="#f2c21b" size={14} /> : <FaRegStar color="#bdc3c7" size={14} />}
+                  </DialogButton>
+                </Focusable>
               </PanelSectionRow>
-
-              {showVoiceChannels &&
-                voiceChannels.map((ch) => {
-                  const count = participants.filter(
-                    (p) => p.channel_id === ch.id
-                  ).length;
-                  const isActive = status.active_voice.channel_id === ch.id;
-                  return (
-                    <PanelSectionRow key={ch.id}>
-                      <ButtonItem
-                        layout="below"
-                        icon={<FaVolumeUp color={isActive ? "#8fbb57" : undefined} />}
-                        description={
-                          isActive
-                            ? "Connected"
-                            : count > 0
-                            ? `${count} in voice`
-                            : undefined
-                        }
-                        onClick={() => handleJoinVoice(ch)}
-                      >
-                        {ch.name}
-                      </ButtonItem>
-                    </PanelSectionRow>
-                  );
-                })}
-            </PanelSection>
-          )}
-
-          <PanelSection>
+            ))}
+          {note && (
             <PanelSectionRow>
-              <ButtonItem
-                layout="below"
-                icon={
-                  selectedGuildId === DM_GUILD_ID ? (
-                    <FaComments />
-                  ) : (
-                    <FaHashtag />
-                  )
-                }
-                onClick={() => setShowTextChannels((prev) => !prev)}
-              >
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    width: "100%",
-                    gap: "6px",
-                  }}
-                >
-                  <span>
-                    {selectedGuildId === DM_GUILD_ID
-                      ? `Direct Messages (${textChannels.length})`
-                      : `Text Channels (${textChannels.length})`}
-                  </span>
-                  {showTextChannels ? (
-                    <FaChevronUp size={11} />
-                  ) : (
-                    <FaChevronDown size={11} />
-                  )}
-                </span>
-              </ButtonItem>
+              <div style={{ fontSize: "12px", color: listError ? BAD : "#bdc3c7" }}>{note}</div>
             </PanelSectionRow>
-
-            {showTextChannels &&
-              (textChannels.length === 0 ? (
-                <PanelSectionRow>
-                  <div style={{ fontSize: "12px", color: "#bdc3c7" }}>
-                    No accessible{" "}
-                    {selectedGuildId === DM_GUILD_ID
-                      ? "direct messages."
-                      : "text channels."}
-                  </div>
-                </PanelSectionRow>
-              ) : (
-                textChannels.map((ch) => (
-                  <PanelSectionRow key={ch.id}>
-                    <ButtonItem
-                      layout="below"
-                      icon={
-                        selectedGuildId === DM_GUILD_ID ? (
-                          <FaComments />
-                        ) : (
-                          <FaHashtag />
-                        )
-                      }
-                      onClick={() => openChat(ch)}
-                    >
-                      {ch.name}
+          )}
+          {voiceChannels.length > 0 && (
+            <Group icon={<FaVolumeUp />} label={`Voice Channels (${voiceChannels.length})`}>
+              {voiceChannels.map((c) => {
+                const here = status.voice_channel?.id === c.id;
+                return (
+                  <PanelSectionRow key={c.id}>
+                    <ButtonItem layout="below" icon={<FaVolumeUp color={here ? OK : undefined} />} description={here ? "Connected" : undefined} onClick={() => join(c)}>
+                      {c.name}
                     </ButtonItem>
                   </PanelSectionRow>
-                ))
+                );
+              })}
+            </Group>
+          )}
+          {textChannels.length > 0 && (
+            <Group icon={<FaHashtag />} label={`Text Channels (${textChannels.length})`}>
+              {textChannels.map((c) => (
+                <PanelSectionRow key={c.id}>
+                  <ButtonItem layout="below" icon={<FaHashtag />} onClick={() => openChannel(c.id, c.name)}>
+                    {c.name}
+                  </ButtonItem>
+                </PanelSectionRow>
               ))}
-          </PanelSection>
-        </>
+            </Group>
+          )}
+        </PanelSection>
+      )}
+
+      {connected && status.recent.length > 0 && (
+        <PanelSection title="Recent Messages">
+          {status.recent.map((r) => (
+            <PanelSectionRow key={r.id}>
+              <ButtonItem layout="below" icon={<FaBell />} onClick={() => openChannel(r.id, r.name)}>
+                {r.name}
+              </ButtonItem>
+            </PanelSectionRow>
+          ))}
+        </PanelSection>
       )}
     </>
   );
 };
 
-const OVERLAY = "DeckyCordVoiceOverlay";
-
 export default definePlugin(() => {
-  routerHook.addGlobalComponent(OVERLAY, VoiceOverlay);
+  // Registered for the plugin's lifetime, so toasts show even while the menu is closed
+  const stop = onNotification((n) => toaster.toast({ title: n.title, body: n.body || "New message" }));
+  routerHook.addGlobalComponent("DeckyCordOverlay", VoiceOverlay);
   return {
     name: "DeckyCord",
     titleView: <div className={staticClasses.Title}>DeckyCord</div>,
     content: <Content />,
     icon: <FaDiscord />,
     onDismount() {
-      routerHook.removeGlobalComponent(OVERLAY);
+      stop();
+      routerHook.removeGlobalComponent("DeckyCordOverlay");
     },
   };
 });

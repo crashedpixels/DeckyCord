@@ -24,22 +24,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: pnpm
 
-      - name: Install system build deps for voice sidecar
-        run: sudo apt-get update && sudo apt-get install -y cmake build-essential pkg-config
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11" # what Decky Loader comes with
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Build standalone voice sidecar
+      - name: Backend tests
         run: |
-          cd voice-sidecar
-          cargo build --release
-          mkdir -p ../bin
-          cp target/release/deckycord-voice ../bin/deckycord-voice
-          chmod +x ../bin/deckycord-voice
+          python -m pip install aiohttp
+          python -m unittest discover -s tests
 
       - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile || pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Typecheck
         run: pnpm run typecheck
@@ -49,9 +46,8 @@ jobs:
 
       - name: Package Decky Loader ZIP
         run: |
-          mkdir -p out/DeckyCord/bin
+          mkdir -p out/DeckyCord
           cp -r plugin.json package.json main.py dist LICENSE README.md out/DeckyCord/
-          cp bin/deckycord-voice out/DeckyCord/bin/
           cd out && zip -r ../DeckyCord-installable.zip DeckyCord
 
       - name: Upload ZIP artifact

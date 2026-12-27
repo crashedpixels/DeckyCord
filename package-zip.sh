@@ -1,31 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")"
 
-# 1. Build frontend
-pnpm install
-pnpm run typecheck
-pnpm run build
-
-# 2. Build standalone Rust voice sidecar (if cargo is installed)
-mkdir -p bin
-if command -v cargo >/dev/null 2>&1; then
-  echo "Building standalone Rust voice sidecar (bin/deckycord-voice)..."
-  (cd voice-sidecar && cargo build --release)
-  cp voice-sidecar/target/release/deckycord-voice bin/deckycord-voice
-  chmod +x bin/deckycord-voice
+# Use pnpm if installed, otherwise run it through npx (needs Node.js + npm:
+#   CachyOS/Arch: sudo pacman -S nodejs npm)
+if command -v pnpm >/dev/null 2>&1; then
+  PNPM=(pnpm)
+elif command -v npx >/dev/null 2>&1; then
+  PNPM=(npx --yes pnpm@9)
 else
-  echo "WARNING: 'cargo' (Rust) not found — skipping bin/deckycord-voice build."
-  echo "Install Rust (https://rustup.rs) or build via GitHub Actions to enable standalone Game Mode voice."
+  echo "Node.js is required. On CachyOS/Arch run: sudo pacman -S nodejs npm" >&2
+  exit 1
 fi
 
-# 3. Package ZIP ready for Decky Loader -> Developer -> Install Plugin from ZIP File
+"${PNPM[@]}" install --frozen-lockfile
+"${PNPM[@]}" run typecheck
+"${PNPM[@]}" run build
+
 rm -rf out DeckyCord-installable.zip
 mkdir -p out/DeckyCord
 cp -r plugin.json package.json main.py dist LICENSE README.md out/DeckyCord/
-if [ -f bin/deckycord-voice ]; then
-  mkdir -p out/DeckyCord/bin
-  cp bin/deckycord-voice out/DeckyCord/bin/
-fi
 
 if command -v zip >/dev/null 2>&1; then
   (cd out && zip -r ../DeckyCord-installable.zip DeckyCord)
@@ -34,4 +28,4 @@ else
 fi
 rm -rf out
 
-echo "Created DeckyCord-installable.zip — ready for Decky Loader Developer ZIP install!"
+echo "Created DeckyCord-installable.zip - install via Decky Settings > Developer > Install Plugin from ZIP."

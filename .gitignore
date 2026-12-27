@@ -8,5 +8,3 @@ __pycache__/
 .DS_Store
 *.log
 settings.json
-voice-sidecar/target/
-bin/

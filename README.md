@@ -1,73 +1,77 @@
-# DeckyCord — Discord for SteamOS & Big Picture
+# DeckyCord — Discord controller for SteamOS Game Mode
 
-**DeckyCord** is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that brings Discord **text channels, direct messages, and voice channels** directly into the SteamOS / Steam Big Picture Quick Access Menu (QAM).
+**DeckyCord** is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that lets you control the **official Discord app** from the Steam Quick Access Menu, without leaving your game. It works in Game Mode (Gamescope) on SteamOS and similar distributions.
+
+DeckyCord does **not** log in to your Discord account or act in place of the Discord app. It only contacts Discord's servers itself to finish the one-time approval and to load profile pictures. It starts the official Discord desktop app in the background and controls it through **Discord's local RPC interface**. That's the same interface used by the Elgato Stream Deck Discord plugin and Discord StreamKit. Discord handles your login, messages and voice. DeckyCord is the remote control.
 
 ## Features
 
-- **QR Code Sign-In**: Scan a QR code with the Discord mobile app via Discord Remote Auth v2 (no manual token extraction required), plus optional Email/Password/2FA and Bot/User token support.
-- **Quick Access Menu (QAM) Integration**: Switch between servers and Direct Messages, with collapsible **Voice Channels** and **Text Channels / Direct Messages** groups.
-- **Live Text Chat & DMs**: Real-time Gateway v10 message streaming, message history, auto-expanding composer (`Enter` to send, `Esc` to close), and controller-friendly quick-reply buttons.
-- **Smart Notifications**: Configurable SteamOS toast notifications with **Only Notify for Current Server** and **Always Allow DM Notifications** filters.
-- **Voice Channel & PipeWire Audio Controls**:
-  - Join/leave Discord voice channels, view live channel participants with mute/deafen status, and toggle **Mute Mic**, **Deafen**, and **Leave Voice Channel** from the QAM.
-  - Follows Discord's own live updates: a call on another of your devices shows up here with its mute and deafen state, and **Move Call Here** takes it over. Only the device in the call can change its mute.
-  - Switch PipeWire output and microphone devices and adjust system output volume from **Settings & Audio**.
-  - **Voice Overlay**: shows who's in the call, who's muted or deafened, and who's talking, in a corner of the screen, also over games. Set the corner, size and opacity, or show only whoever is talking, under **Settings & Audio → Overlay**. Who's talking is only known when DeckyCord carries the call itself, not when the call is in the Discord app or on another device.
-  - **Voice Companion Support**: Works with **Native Discord** (`/usr/bin/discord`), **Discord Flatpak** (`com.discordapp.Discord`), or **Vesktop Flatpak** (`dev.vencord.Vesktop`) for full E2EE (DAVE) voice audio.
+- **Voice:** join and leave voice channels, see who's in the channel and who's speaking, and mute or deafen.
+- **Audio:** choose your microphone and output device and set their volumes. These are Discord's own voice settings.
+- **Channel preview:** read a text channel's recent messages, with live updates (read-only). **Reply in Discord** switches the Discord app to that channel so you can type there.
+- **Voice overlay:** who's in the call, who's muted and who's talking, in a corner of the screen, also over games. Set the corner, size and opacity, or show only whoever is talking.
+- **Notifications:** Discord's message notifications appear as Steam toasts, from every server or only the one you have open. **Recent Messages** opens the channels and direct messages they came from.
+- **Background Discord:** Discord is started minimized automatically when needed.
+- **Favorite servers:** pin servers to the top of the list.
 
-## Project Structure
+### Limitations (by design of Discord's RPC)
+- No sending messages from the quick menu. Discord's RPC has no command for it, so use **Reply in Discord**.
+- Discord treats RPC as a private beta. Apps can use it for their own developers and testers. That's why each user connects DeckyCord with their own free Discord application (below).
 
-```text
-DeckyCord/
-├── .github/workflows/build.yml # CI build & installable ZIP artifact workflow
-├── .gitignore
-├── LICENSE                     # GPL-3.0 License
-├── plugin.json                 # Decky Loader & Decky Store manifest
-├── package.json                # Frontend dependencies (@decky/ui, @decky/api)
-├── package-zip.sh              # One-command build & Decky ZIP packager
-├── rollup.config.js            # @decky/rollup bundler config
-├── tsconfig.json               # TypeScript configuration
-├── main.py                     # Python backend (Discord REST + Gateway v10 + PipeWire)
-└── src/
-    ├── index.tsx               # Main QAM plugin entry (definePlugin)
-    ├── types.ts                # Shared TypeScript interfaces
-    ├── api.ts                  # Typed @decky/api backend calls & event listeners
-    ├── composition.ts          # Lets the overlay show over a running game
-    └── components/
-        ├── ChatModal.tsx       # Text/DM reader & auto-expanding composer modal
-        ├── OverlaySettings.tsx # The settings' Overlay tab
-        ├── SettingsModal.tsx   # Tabbed Account, Audio & Mic, Notifications, and Overlay modal
-        ├── VoiceOverlay.tsx    # Who is in the call, on top of everything
-        └── VoicePanel.tsx      # Active voice status, participants & mute/leave controls
-```
+## Setup
 
-## Build & Install (Developer ZIP Menu)
+You only do this once. Do it in Desktop Mode or from a phone or PC.
 
-### Prerequisites
-- Node.js 18+ and `pnpm` (`npm install -g pnpm@9`)
-- Decky Loader installed with **Developer Mode** enabled
-- `openssl` (for QR Code sign-in) and `pactl` / PipeWire (for audio device switching)
+1. Install **Discord** and sign in once. On CachyOS/Arch run `sudo pacman -S discord`. On SteamOS use the Discover store. DeckyCord finds either one.
+2. Go to <https://discord.com/developers/applications>, click **New Application** and name it e.g. `DeckyCord`.
+3. Open **OAuth2**:
+   - copy the **Client ID**
+   - reset the **Client Secret** and copy it
+   - add `http://localhost` under **Redirects** and save
+4. In Game Mode, open DeckyCord in the Quick Access Menu, then **Set up DeckyCord**. Paste the Client ID and Secret, then press **Save & connect**.
+5. Discord shows an **Authorize** prompt. Press the Steam button, switch to Discord and approve it. DeckyCord remembers this. You won't be asked again unless you press **Authorize again**.
 
-### Package an Installable ZIP
-Run the included packaging script:
+**Arch/CachyOS tip:** if Discord ever won't start in Game Mode, it's probably showing its "update available" window, which you can't see there. Press **Fix "update available" blocking Discord (Arch)** in DeckyCord's settings. It sets Discord's own `SKIP_HOST_UPDATE` option in `~/.config/discord/settings.json`.
+
+Your Client Secret and tokens are stored only on the device, in Decky's settings folder (file mode 600).
+
+## Build & install
+
+Prerequisites: Node.js 18+ and `pnpm` (`npm install -g pnpm@9`).
+
 ```bash
-chmod +x package-zip.sh
 ./package-zip.sh
 ```
-This builds `dist/index.js` and outputs `DeckyCord-installable.zip` containing `DeckyCord/{plugin.json,package.json,main.py,dist/,LICENSE,README.md}`.
 
-To install in Decky Loader:
-1. Open **Decky Settings -> Developer -> Install Plugin from ZIP File**.
-2. Browse to `DeckyCord-installable.zip` and install.
+Then in Decky: **Settings → Developer → Install Plugin from ZIP File** → `DeckyCord-installable.zip`.
 
-## Publishing to GitHub & Decky Plugin Store
+GitHub Actions runs the tests and builds the ZIP on every push to `main`. For a version tag such as `v2.0.0` it also adds the ZIP to the release. Release notes can come from `release-notes/<tag>.md`.
 
-1. **GitHub**:
-   - Update `"author"` in `plugin.json` and `package.json` to your GitHub username.
-   - Update `"image"` in `plugin.json` to point to your repository's preview banner/icon URL.
-   - Push the repository to GitHub (`.gitignore` excludes `node_modules/`, `dist/`, `__pycache__/`, and `settings.json`).
-   - GitHub Actions (`.github/workflows/build.yml`) will automatically typecheck, build, and attach `DeckyCord-installable.zip` as a workflow artifact.
-2. **Decky Plugin Store**:
-   - Tag a release commit on GitHub (e.g., `git tag v1.0.0 && git push origin v1.0.0`). The build adds the ZIP to the release.
-   - Release notes come from `release-notes/<tag>.md`, such as `release-notes/v1.0.0.md`. Commit the file before publishing and leave the release's description empty; the build fills it in. A description you write yourself is kept.
-   - Submit a PR to [SteamDeckHomebrew/decky-plugin-database](https://github.com/SteamDeckHomebrew/decky-plugin-database) referencing your repository URL and release commit hash.
+## Development
+
+```bash
+pnpm install
+pnpm run typecheck && pnpm run build
+python -m pip install aiohttp
+python -m unittest discover -s tests -v   # backend tests against a fake Discord RPC socket
+```
+
+## Project structure
+
+```text
+main.py                     # Backend: Discord process management + local RPC client
+src/index.tsx               # Quick Access Menu panel
+src/components/VoicePanel.tsx     # Mute, deafen and who is in the call
+src/components/VoiceOverlay.tsx   # Who is in the call, on top of everything
+src/components/OverlaySettings.tsx
+src/composition.ts          # Lets the overlay show over a running game
+src/components/ChannelModal.tsx   # Read-only channel view
+src/components/SettingsModal.tsx  # Setup, Discord app, notifications, audio
+tests/test_rpc.py           # Tests with a fake Discord RPC server
+```
+
+## Coming from version 1
+
+Version 1 signed in with your Discord account's own token, which Discord doesn't allow and can close accounts for. Version 2 doesn't, and removes that token from its settings the first time it starts. The token itself stays valid until you change your Discord password, so do that too.
+
+Sending messages, the full list of direct messages and "Move Call Here" are gone: the official connection doesn't offer them. The old code is kept on the `legacy-user-client` branch.

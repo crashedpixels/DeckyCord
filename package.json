@@ -1,8 +1,8 @@
 {
   "name": "deckycord",
-  "version": "1.1.1",
+  "version": "2.0.0",
   "type": "module",
-  "description": "Discord text and voice channel integration for SteamOS / Big Picture via Decky Loader.",
+  "description": "Control the official Discord app from the Steam Quick Access Menu: voice channels, mute/deafen, audio devices, channel previews and notifications - works in Game Mode.",
   "main": "dist/index.js",
   "scripts": {
     "build": "rollup -c",
@@ -16,7 +16,7 @@
     "discord",
     "plugin"
   ],
-  "author": "DeckyCord",
+  "author": "crashedpixels",
   "license": "GPL-3.0-or-later",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
@@ -30,7 +30,6 @@
   "dependencies": {
     "@decky/api": "^1.0.6",
     "@decky/ui": "^4.11.1",
-    "qrcode.react": "^4.1.0",
     "react-icons": "^5.0.1"
   },
   "peerDependencies": {

@@ -1,5 +1,5 @@
 import { FC, useEffect, useState } from "react";
-import { DropdownItem, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
+import { DropdownItem, SliderField, ToggleField } from "@decky/ui";
 import { getSettings, updateSettings } from "../api";
 import { canShowOverGames } from "../composition";
 import type { DeckyCordSettings, OverlayPosition } from "../types";
@@ -25,7 +25,6 @@ export const OverlaySettings: FC = () => {
 
   return (
     <>
-      <PanelSectionRow>
         <ToggleField
           label="Show Who's in the Call"
           description={
@@ -36,8 +35,6 @@ export const OverlaySettings: FC = () => {
           checked={settings.overlay_enabled}
           onChange={(val) => save({ overlay_enabled: val })}
         />
-      </PanelSectionRow>
-      <PanelSectionRow>
         <DropdownItem
           label="Corner"
           rgOptions={POSITIONS}
@@ -45,25 +42,16 @@ export const OverlaySettings: FC = () => {
           disabled={off}
           onChange={(option) => save({ overlay_position: option.data })}
         />
-      </PanelSectionRow>
-      <PanelSectionRow>
         <SliderField label="Size" value={settings.overlay_size} min={60} max={200} step={10} valueSuffix="%" showValue disabled={off} onChange={(val) => save({ overlay_size: val })} />
-      </PanelSectionRow>
-      <PanelSectionRow>
         <SliderField label="Opacity" value={settings.overlay_opacity} min={20} max={100} step={10} valueSuffix="%" showValue disabled={off} onChange={(val) => save({ overlay_opacity: val })} />
-      </PanelSectionRow>
-      <PanelSectionRow>
         <ToggleField label="Names" checked={settings.overlay_names} disabled={off} onChange={(val) => save({ overlay_names: val })} />
-      </PanelSectionRow>
-      <PanelSectionRow>
         <ToggleField
           label="Only Whoever Is Talking"
-          description="DeckyCord only knows who's talking when it carries the call itself. Otherwise everyone shows."
+          description="Everyone else stays hidden until they speak"
           checked={settings.overlay_speaking_only}
           disabled={off}
           onChange={(val) => save({ overlay_speaking_only: val })}
         />
-      </PanelSectionRow>
     </>
   );
 };
