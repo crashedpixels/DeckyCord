@@ -1232,7 +1232,7 @@ class Plugin:
             await self._emit_status()
             await decky.emit("discord_guilds_updated", list(self._guilds.values()))
             if missing_names or not self._guilds:
-                asyncio.create_task(self._refresh_guild_names())
+                self._names_task = asyncio.create_task(self._refresh_guild_names())  # kept, or Python may drop it
 
         elif event_name == "GUILD_CREATE":
             gid = data.get("id")
