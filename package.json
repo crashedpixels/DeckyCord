@@ -1,6 +1,6 @@
 {
   "name": "deckycord",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "type": "module",
   "description": "Control the official Discord app from the Steam Quick Access Menu: voice channels, mute/deafen, audio devices, channel previews and notifications - works in Game Mode.",
   "main": "dist/index.js",

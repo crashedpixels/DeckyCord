@@ -1,7 +1,7 @@
 import { FC, useEffect, useState } from "react";
-import { DropdownItem, SliderField, ToggleField } from "@decky/ui";
+import { DropdownItem, Field, SliderField, ToggleField } from "@decky/ui";
 import { getSettings, updateSettings } from "../api";
-import { canShowOverGames } from "../composition";
+import { canShowOverGames, lastTimeInGame } from "../composition";
 import type { DeckyCordSettings, OverlayPosition } from "../types";
 
 const POSITIONS: { data: OverlayPosition; label: string }[] = [
@@ -52,6 +52,7 @@ export const OverlaySettings: FC = () => {
           disabled={off}
           onChange={(val) => save({ overlay_speaking_only: val })}
         />
+        <Field label="Last time in a game" description={lastTimeInGame() ?? "Not seen yet. Be in a call, play for a few seconds with Steam's menus closed, then look here again."} focusable />
     </>
   );
 };
