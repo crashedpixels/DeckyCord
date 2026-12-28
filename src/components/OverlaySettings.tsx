@@ -28,7 +28,7 @@ export const OverlaySettings: FC = () => {
         <ToggleField
           label="Show who's in the call"
           description={
-            canShowOverGames
+            canShowOverGames()
               ? "In a corner of the screen while you're in a voice channel, also over games"
               : "This version of Steam doesn't let DeckyCord draw over games, so it only shows in Steam itself"
           }

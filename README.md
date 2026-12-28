@@ -64,7 +64,7 @@ src/index.tsx               # Quick Access Menu panel
 src/components/VoicePanel.tsx     # Mute, deafen and who is in the call
 src/components/VoiceOverlay.tsx   # Who is in the call, on top of everything
 src/components/OverlaySettings.tsx
-src/composition.ts          # Lets the overlay show over a running game
+src/composition.tsx         # Lets the overlay show over a running game
 src/components/ChannelModal.tsx   # Read-only channel view
 src/components/SettingsModal.tsx  # Setup, Discord app, notifications, audio
 tests/test_rpc.py           # Tests with a fake Discord RPC server

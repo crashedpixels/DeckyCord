@@ -1,7 +1,7 @@
 import { FC, useEffect, useState } from "react";
 import { FaMicrophoneSlash, FaVolumeMute } from "react-icons/fa";
 import { getOverlay, onOverlay } from "../api";
-import { useShowOverGame } from "../composition";
+import { ShowOverGame } from "../composition";
 import type { OverlayState, VoiceParticipant } from "../types";
 
 const CORNERS = {
@@ -49,7 +49,6 @@ const Person: FC<{ person: VoiceParticipant; talking: boolean; names: boolean }>
 };
 
 const People: FC<{ state: OverlayState; people: VoiceParticipant[] }> = ({ state, people }) => {
-  useShowOverGame(); // only while there is something to see, because it costs the game a little
   const { position, size, opacity, names } = state.look;
   return (
     <div
@@ -66,6 +65,7 @@ const People: FC<{ state: OverlayState; people: VoiceParticipant[] }> = ({ state
         ...(CORNERS[position] ?? CORNERS["top-left"]),
       }}
     >
+      <ShowOverGame /> {/* only while there is something to see, because it costs the game a little */}
       {people.map((p) => (
         <Person key={p.user_id} person={p} talking={state.speaking.includes(p.user_id)} names={names} />
       ))}
