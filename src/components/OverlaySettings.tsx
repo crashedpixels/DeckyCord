@@ -52,7 +52,7 @@ export const OverlaySettings: FC = () => {
           disabled={off}
           onChange={(val) => save({ overlay_speaking_only: val })}
         />
-        <Field label="Last time in a game" description={lastTimeInGame() ?? "Not seen yet. Be in a call, play for a few seconds with Steam's menus closed, then look here again."} focusable />
+        <Field label="Last time in a game" description={lastTimeInGame() ?? "Not seen yet. Be in a call, play for about 10 seconds with Steam's menus closed, then look here again."} focusable />
     </>
   );
 };

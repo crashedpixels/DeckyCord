@@ -1,7 +1,7 @@
 import { FC, useEffect, useState } from "react";
 import { FaMicrophoneSlash, FaVolumeMute } from "react-icons/fa";
 import { getOverlay, onOverlay } from "../api";
-import { ShowOverGame } from "../composition";
+import { OverGames } from "../composition";
 import type { OverlayState, VoiceParticipant } from "../types";
 
 const CORNERS = {
@@ -38,7 +38,7 @@ const Person: FC<{ person: VoiceParticipant; talking: boolean; names: boolean }>
     <div style={{ display: "flex", alignItems: "center", gap: "0.5em" }}>
       <Avatar person={person} talking={talking} />
       {(names || muted || deaf) && (
-        <div style={{ display: "flex", alignItems: "center", gap: "0.4em", maxWidth: "14em", padding: "0.2em 0.55em", borderRadius: "0.4em", background: "rgba(0,0,0,0.6)", color: talking ? "#fff" : "#bdc3c7" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.4em", maxWidth: "14em", boxSizing: "border-box", padding: "0.2em 0.55em", borderRadius: "0.4em", background: "rgba(0,0,0,0.6)", color: talking ? "#fff" : "#bdc3c7" }}>
           {names && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{person.username}</span>}
           {muted && !deaf && <FaMicrophoneSlash color="#ec5f6c" />}
           {deaf && <FaVolumeMute color="#ec5f6c" />}
@@ -65,7 +65,6 @@ const People: FC<{ state: OverlayState; people: VoiceParticipant[] }> = ({ state
         ...(CORNERS[position] ?? CORNERS["top-left"]),
       }}
     >
-      <ShowOverGame /> {/* only while there is something to see, because it costs the game a little */}
       {people.map((p) => (
         <Person key={p.user_id} person={p} talking={state.speaking.includes(p.user_id)} names={names} />
       ))}
@@ -88,5 +87,12 @@ export const VoiceOverlay: FC = () => {
       .catch(() => {});
     return stop;
   }, []);
-  return state && state.people.length > 0 ? <People state={state} people={state.people} /> : null;
+  if (!state || state.people.length === 0) return null; // asking Steam to draw over a game costs the game a little
+  const em = (14 * state.look.size) / 100;
+  // Room for the eight people main.py sends at most, the "+3" line and the widest name
+  return (
+    <OverGames box={{ width: 20 * em, height: 28 * em, corner: state.look.position }}>
+      <People state={state} people={state.people} />
+    </OverGames>
+  );
 };
