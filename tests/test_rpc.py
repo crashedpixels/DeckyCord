@@ -427,6 +427,50 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self._called())
         self.assertTrue(any(e[0] == "deckycord_notification" for e in _events))  # a toast, as before
 
+    async def test_holding_buttons(self):
+        await self._connect()
+        pipe = os.path.join(self.tmp, "event5")
+        os.mkfifo(pipe)
+        pad = os.open(pipe, os.O_RDWR)
+        self.addCleanup(os.close, pad)
+        real = main.find_gamepads, main.HoldWatcher.HOLD_SECONDS
+        main.find_gamepads, main.HoldWatcher.HOLD_SECONDS = lambda: [pipe, os.path.join(self.tmp, "gone")], 0.1
+
+        def restore():
+            main.find_gamepads, main.HoldWatcher.HOLD_SECONDS = real
+        self.addCleanup(restore)
+
+        async def press(*keys, seconds=0.25):
+            for value in (1, 0):
+                for key in keys:
+                    os.write(pad, main.INPUT_EVENT.pack(0, 0, 1, key, value) + main.INPUT_EVENT.pack(0, 0, 0, 0, 0))
+                await asyncio.sleep(seconds if value else 0.05)
+        call = await self._called()
+        self.assertTrue(call["buttons"])
+        await press(main.BTN_A)
+        await press(main.BTN_SELECT, main.BTN_A, seconds=0.03)  # too short
+        await press(main.BTN_SELECT, main.BTN_A, main.BTN_B, seconds=0.25)
+        self.assertTrue(self.p._call)
+        self.assertNotIn("SELECT_VOICE_CHANNEL", self.discord.commands)
+        await self._called()
+        await press(main.BTN_SELECT, main.BTN_B)
+        self.assertIsNone(self.p._call)
+        self.assertNotIn("SELECT_VOICE_CHANNEL", self.discord.commands)
+        await self._called()
+        await press(main.BTN_SELECT, main.BTN_A)
+        self.assertEqual(self.discord.voice_channel, "dm")
+        self.assertEqual((await self.p.call_report())["buttons"], "1 of 2 controllers readable, answer held")
+
+    def test_finds_gamepads(self):
+        root = tempfile.mkdtemp()
+        for name, keys in (("event0", range(1, 120)), ("event3", (0x130, 0x131, 0x133, 0x13A, 0x13B)), ("event4", (0x130, 0x131))):
+            os.makedirs(os.path.join(root, name, "device", "capabilities"))
+            bits = sum(1 << k for k in keys)
+            words = [f"{bits >> (64 * i) & (2 ** 64 - 1):x}" for i in range(12)][::-1]
+            with open(os.path.join(root, name, "device", "capabilities", "key"), "w") as f:
+                f.write(" ".join(words) + "\n")
+        self.assertEqual(main.find_gamepads(root, "/dev/input"), ["/dev/input/event3"])
+
     async def test_pretend_call(self):
         await self._connect()
         self.p.CALL_TEST_DELAY = 0

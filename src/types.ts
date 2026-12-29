@@ -56,6 +56,7 @@ export interface IncomingCall {
   channel_id: string; // empty for a test
   name: string;
   avatar: string | null;
+  buttons?: boolean; // the backend can read the controller
   answering?: boolean;
   error?: string | null;
 }

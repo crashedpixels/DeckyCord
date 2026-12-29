@@ -9,6 +9,7 @@ application.
 """
 
 import asyncio
+import glob
 import json
 import os
 import shutil
@@ -331,6 +332,81 @@ CALL_MESSAGE = 3  # Discord's message type for "... started a call"
 VOICE_EVENTS = ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")
 
 
+INPUT_EVENT = struct.Struct("llHHi")  # Linux's input_event: time (two numbers), type, code, value
+KEY_EVENT = 1
+BTN_A, BTN_B, BTN_SELECT = 0x130, 0x131, 0x13A  # by position: the bottom and the right button
+
+
+def find_gamepads(sys_dir: str = "/sys/class/input", dev_dir: str = "/dev/input") -> List[str]:
+    """The input devices with those three buttons. Steam's own virtual controller is one of them."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(sys_dir, "event*"))):
+        try:
+            with open(os.path.join(path, "device", "capabilities", "key"), encoding="ascii") as f:
+                words = [int(word, 16) for word in f.read().split()][::-1]  # 64 bits each, the lowest last
+        except (OSError, ValueError):
+            continue
+        if all(key // 64 < len(words) and words[key // 64] >> (key % 64) & 1 for key in (BTN_A, BTN_B, BTN_SELECT)):
+            found.append(os.path.join(dev_dir, os.path.basename(path)))
+    return found
+
+
+class HoldWatcher:
+    """Tells when Select + A (True) or Select + B (False) has been held, for a Steam that doesn't tell plugins about buttons.
+    Only listens: the game gets the buttons as usual."""
+
+    HOLD_SECONDS = 0.7
+
+    def __init__(self, paths: List[str], on_hold: Callable[[bool], None]) -> None:
+        self._on_hold = on_hold
+        self._loop = asyncio.get_running_loop()
+        self._pads: Dict[int, Dict[str, Any]] = {}
+        for path in paths:
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+            except OSError as exc:
+                decky.logger.info(f"Can't read {path}: {exc.strerror}")
+                continue
+            self._pads[fd] = {"down": set(), "combo": None, "timer": None}
+            self._loop.add_reader(fd, self._read, fd)
+
+    def __len__(self) -> int:
+        return len(self._pads)
+
+    def _read(self, fd: int) -> None:
+        pad = self._pads[fd]
+        try:
+            data = os.read(fd, INPUT_EVENT.size * 64)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:  # unplugged
+            self._close(fd)
+            return
+        for *_, kind, code, value in INPUT_EVENT.iter_unpack(data[:len(data) // INPUT_EVENT.size * INPUT_EVENT.size]):
+            if kind != KEY_EVENT or code not in (BTN_A, BTN_B, BTN_SELECT):
+                continue
+            (pad["down"].add if value else pad["down"].discard)(code)
+            combo = {frozenset((BTN_SELECT, BTN_A)): True, frozenset((BTN_SELECT, BTN_B)): False}.get(frozenset(pad["down"]))
+            if combo is not pad["combo"]:
+                if pad["timer"]:
+                    pad["timer"].cancel()
+                pad["combo"] = combo
+                pad["timer"] = None if combo is None else self._loop.call_later(self.HOLD_SECONDS, self._on_hold, combo)
+
+    def _close(self, fd: int) -> None:
+        pad = self._pads.pop(fd)
+        if pad["timer"]:
+            pad["timer"].cancel()
+        self._loop.remove_reader(fd)
+        os.close(fd)
+
+    def close(self) -> None:
+        for fd in list(self._pads):
+            self._close(fd)
+
+
 class Plugin:
     MESSAGE_LOAD_DELAY = 0.5
     CALL_SECONDS = 45.0  # how long a call is offered
@@ -366,6 +442,7 @@ class Plugin:
         self._call_task: Optional[asyncio.Task] = None
         self._last_notice = ""
         self._last_answer = ""
+        self._last_buttons = ""
         self._overlay_shown: Optional[Dict[str, Any]] = None
         self._recent: List[Dict[str, Any]] = []  # channels that notified, newest first. Discord has no list of DMs for us
         self._channel_guilds: Dict[str, Optional[str]] = {}
@@ -900,6 +977,22 @@ class Plugin:
 
     async def _offer_call(self, call: Dict[str, Any], delay: float) -> None:
         await asyncio.sleep(delay)
+        paths = find_gamepads()
+        watcher = HoldWatcher(paths, lambda answer: self._on_hold(call, answer))
+        self._last_buttons = f"{len(watcher)} of {len(paths)} controllers readable, nothing held yet"
+        decky.logger.info(f"Call popup: {self._last_buttons}")
+        try:
+            await self._wait_for_answer(call, len(watcher) > 0)
+        finally:
+            watcher.close()
+
+    def _on_hold(self, call: Dict[str, Any], answer: bool) -> None:
+        self._last_buttons = f"{self._last_buttons.split(',')[0]}, {'answer' if answer else 'ignore'} held"
+        if self._call is call:
+            self._spawn(self.answer_call() if answer else self.ignore_call())
+
+    async def _wait_for_answer(self, call: Dict[str, Any], buttons: bool) -> None:
+        call["buttons"] = buttons  # whether we can tell what is held
         self._call = call
         await self._emit_status()
         end, someone = time.monotonic() + self.CALL_SECONDS, False
@@ -974,7 +1067,7 @@ class Plugin:
     async def call_report(self) -> Dict[str, str]:
         """The last notification and the last answer, to tell why a call did not work. No names or messages."""
         self._init_state()
-        return {"notice": self._last_notice, "answer": self._last_answer}
+        return {"notice": self._last_notice, "answer": self._last_answer, "buttons": self._last_buttons}
 
     async def _wanted(self, channel_id: Optional[str]) -> bool:
         """Whether "only this server" lets a notification through."""

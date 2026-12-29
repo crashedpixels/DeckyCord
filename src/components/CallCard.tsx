@@ -71,7 +71,8 @@ const Choice: FC<{ color: string; hint: ReactNode; label: string; onClick: () =>
 
 /** The popup for a call, in the voice overlay's place. */
 export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
-  const { works, used } = useHold(answer, ignore);
+  const { works: steamTells, used } = useHold(answer, ignore);
+  const works = steamTells || call.buttons; // both may notice the same press, which is fine: the second does nothing
   const { select, a, b } = useButtons(used);
   const [broken, setBroken] = useState(false);
   const face = { width: "2.8em", height: "2.8em", borderRadius: "50%", flexShrink: 0 };

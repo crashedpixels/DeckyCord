@@ -6,7 +6,7 @@ import { callReport, testCall } from "../api";
 export const CallSettings: FC<{ on: boolean; onChange: (on: boolean) => void }> = ({ on, onChange }) => {
   const { select, a, b } = useButtons();
   const [testing, setTesting] = useState(false);
-  const [report, setReport] = useState({ notice: "", answer: "" });
+  const [report, setReport] = useState({ notice: "", answer: "", buttons: "" });
   useEffect(() => {
     callReport().then(setReport).catch(() => {});
   }, []);
@@ -36,6 +36,7 @@ export const CallSettings: FC<{ on: boolean; onChange: (on: boolean) => void }> 
       </ButtonItem>
       <Field label="Last Discord notification" description={report.notice || "None yet"} focusable />
       <Field label="Last answered call" description={report.answer || "None yet"} focusable />
+      <Field label="Buttons during the last call" description={report.buttons || "None yet"} focusable />
     </>
   );
 };
