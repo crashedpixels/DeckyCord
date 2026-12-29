@@ -7,10 +7,8 @@ import json
 import os
 import stat
 import struct
-import subprocess
 import sys
 import tempfile
-import time
 import types
 import unittest
 
@@ -55,8 +53,7 @@ class FakeDiscord:
         self.subs = []
         self.writer = None
         self.voice_channel = None
-        self.join = "ok"  # or "ignored", "refused", "only with navigate", "asleep"
-        self.awake = lambda: False
+        self.join = "ok"  # or "ignored", "refused", "only with navigate", "silent"
         self.dm_people = None  # who is in the direct call
         self.authorize_calls = 0
         self.deny = False
@@ -93,7 +90,7 @@ class FakeDiscord:
                 if op == 2:
                     break
                 self.commands.append(msg["cmd"])
-                if msg["cmd"].startswith("SELECT_") and self.join == "asleep" and not self.awake():
+                if msg["cmd"] == "SELECT_VOICE_CHANNEL" and self.join == "silent":
                     continue
                 data, err = self.reply(msg)
                 out = {"cmd": msg["cmd"], "nonce": msg["nonce"], "data": data}
@@ -376,7 +373,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await self._called()
         self.assertTrue((await self.p.answer_call())["ok"])
         self.assertEqual(self.discord.voice_channel, "dm")
-        self.assertIn("from menu; ok, not in the call; ok, in the call", (await self.p.call_report())["answer"])
+        self.assertIn("Discord said ok; 0s in the call", (await self.p.call_report())["answer"])
 
     async def test_a_failed_answer_says_so_and_can_be_repeated(self):
         await self._connect()
@@ -393,37 +390,33 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.p.answer_call())["ok"])
         self.assertIsNone(self._overlay_call())
 
-    async def test_wakes_a_discord_that_does_not_react(self):
+    async def test_a_slow_join_is_asked_for_once(self):
         await self._connect()
-        self.p.SELECT_SECONDS = self.p.WOKEN_SECONDS = 0.2
-        self.p.JOIN_CHECK = self.p.WAKE_DELAY = 0.02
-        self.discord.join = "asleep"
-        self.p._wake_command = lambda: None  # not running as far as we can see: nothing is started
+        self.p.JOIN_CHECK = 0.05
+        self.discord.join = "silent"
+        await self._called()
+        answering = asyncio.create_task(self.p.answer_call("held buttons"))
+        await asyncio.sleep(0.2)
+        self.discord.dispatch("VOICE_CONNECTION_STATUS", {"state": "ICE_CHECKING", "hostname": "secret.example"})
+        await asyncio.sleep(0.1)
+        self.assertFalse(answering.done())
+        self.discord.voice_channel = "dm"  # in it, though the command never gets its reply
+        self.assertTrue((await answering)["ok"])
+        self.assertEqual(self.discord.commands.count("SELECT_VOICE_CHANNEL"), 1)
+        report = (await self.p.call_report())["answer"]
+        self.assertRegex(report, r"from held buttons, .*; 0s ice checking; 0s in the call$")
+        self.assertNotIn("secret", report)
+
+    async def test_a_join_that_never_happens(self):
+        await self._connect()
+        self.p.JOIN_CHECK, self.p.ANSWER_SECONDS = 0.05, 0.2
+        self.discord.join = "silent"
         await self._called()
         self.assertFalse((await self.p.answer_call())["ok"])
-        self.assertIn("in time., could not be woken, not in the call", (await self.p.call_report())["answer"])
-        flag = os.path.join(self.tmp, "awake")
-        self.p._wake_command = lambda: ["touch", flag]
-        self.discord.awake = lambda: os.path.exists(flag)
-        self.assertTrue((await self.p.answer_call("held buttons"))["ok"])
-        self.assertIn("from held buttons; ok, woken, in the call", (await self.p.call_report())["answer"])
-        os.unlink(flag)
-        self.assertTrue((await self.p.leave_voice())["ok"])  # everything that switches channels does this
-        self.assertTrue(os.path.exists(flag))
-        self.assertIsNone(self.discord.voice_channel)
-
-    def test_wakes_the_discord_that_runs(self):
-        real = main.subprocess.run, main.shutil.which
-        self.addCleanup(lambda: (setattr(main.subprocess, "run", real[0]), setattr(main.shutil, "which", real[1])))
-        main.shutil.which = lambda name: {"discord": "/usr/bin/discord", "flatpak": "/usr/bin/flatpak"}.get(name)
-        for program, start in (("/app/discord/Discord", ["flatpak", "run", main.FLATPAK_ID]), ("/opt/discord/Discord", ["/usr/bin/discord"])):
-            proc = subprocess.Popen([program, "20"], executable=os.path.realpath(real[1]("sleep")))
-            self.addCleanup(lambda p=proc: (p.kill(), p.wait()))
-            main.subprocess.run = lambda cmd, **k: types.SimpleNamespace(returncode=0, stdout=f"{proc.pid}\n")
-            time.sleep(0.1)
-            self.assertEqual(self.p._wake_command(), [*start, *main.STAY_AWAKE])
-        main.subprocess.run = lambda cmd, **k: types.SimpleNamespace(returncode=1, stdout="")
-        self.assertIsNone(self.p._wake_command())
+        self.assertEqual(self.discord.commands.count("SELECT_VOICE_CHANNEL"), 1)
+        self.discord.writer.close()
+        await asyncio.sleep(0.2)
+        self.assertRegex((await self.p.call_report())["answer"], "in time.; 0s not in the call; .s lost the connection to Discord")
 
     async def test_ignoring_a_call_does_not_join(self):
         await self._connect()

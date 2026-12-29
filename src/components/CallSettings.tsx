@@ -35,7 +35,7 @@ export const CallSettings: FC<{ on: boolean; onChange: (on: boolean) => void }> 
         {testing ? "Coming up. Go back to your game" : "Show a test call in 10 seconds"}
       </ButtonItem>
       <Field label="Last Discord notification" description={report.notice || "None yet"} focusable />
-      <Field label="Last answered call" description={report.answer || "None yet"} focusable />
+      <Field label="Last answered call, step by step" description={report.answer || "None yet"} focusable />
       <Field label="Buttons during the last call" description={report.buttons || "None yet"} focusable />
     </>
   );
