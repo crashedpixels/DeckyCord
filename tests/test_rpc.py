@@ -117,6 +117,9 @@ class FakeDiscord:
         if cmd == "SET_VOICE_SETTINGS":
             self.voice.update({k: v for k, v in args.items() if k in ("mute", "deaf")})
             return self.voice, None
+        if cmd == "SET_USER_VOICE_SETTINGS":
+            self.user_voice = args
+            return args, None
         if cmd == "GET_SELECTED_VOICE_CHANNEL":
             if not self.voice_channel:
                 return None, None
@@ -305,6 +308,20 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.p._status_payload()["voice_channel"])
         self.assertIn(("UNSUBSCRIBE", "SPEAKING_START", "c2"), self.discord.subs)
 
+    async def test_volume_of_one_person(self):
+        await self._connect()
+        await self.p.join_voice("c2")
+        person = lambda: self.p._status_payload()["voice_channel"]["participants"][0]  # noqa: E731
+        self.assertEqual((person()["volume"], person()["local_mute"]), (100, False))
+        self.assertTrue((await self.p.set_user_voice("u2", {"volume": 900}))["ok"])
+        self.assertEqual(self.discord.user_voice, {"user_id": "u2", "volume": 200})
+        await self.p.set_user_voice("u2", {"mute": True})
+        self.assertEqual(self.discord.user_voice, {"user_id": "u2", "mute": True})
+        self.assertEqual((person()["volume"], person()["local_mute"]), (200, True))
+        self.discord.dispatch("VOICE_STATE_UPDATE", {**VOICE_STATE, "volume": 40})  # changed in Discord itself
+        await asyncio.sleep(0.1)
+        self.assertEqual((person()["volume"], person()["local_mute"]), (40, False))
+
     async def test_mute_and_notifications(self):
         await self._connect()
         r = await self.p.set_voice_settings({"mute": True})
@@ -435,6 +452,37 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse({"client_secret", "access_token", "refresh_token"} & (await p.get_settings()).keys())
         await p.update_settings({"client_secret": "changed"})
         self.assertEqual(p.settings["client_secret"], "shh")
+
+
+    async def test_settings_go_to_a_file_and_back_without_the_sign_in(self):
+        p = self.plugin(client_id="42", client_secret="shh", access_token="aa", refresh_token="rr",
+                        overlay_size=150, favorite_guilds=["g1"])
+        p._load_settings()
+        _decky.DECKY_USER_HOME = self.home
+        self.addCleanup(delattr, _decky, "DECKY_USER_HOME")
+        path = (await p.export_settings())["path"]
+        with open(path) as f:
+            text = f.read()
+        for secret in ("shh", "aa\"", "rr\"", "42"):
+            self.assertNotIn(secret, text)
+        await p.update_settings({"overlay_size": 100, "favorite_guilds": []})
+        self.assertTrue((await p.import_settings(path))["ok"])
+        self.assertEqual((p.settings["overlay_size"], p.settings["favorite_guilds"]), (150, ["g1"]))
+        self.assertEqual(p.settings["client_secret"], "shh")
+
+    async def test_odd_settings_files(self):
+        p = self.plugin()
+        path = os.path.join(self.home, "in.json")
+        for text in ("{broken", "[]", '{"app": "DummyMixer", "settings": {}}', '{"app": "DeckyCord"}'):
+            with open(path, "w") as f:
+                f.write(text)
+            self.assertFalse((await p.import_settings(path))["ok"], text)
+        self.assertFalse((await p.import_settings(path + ".missing"))["ok"])
+        with open(path, "w") as f:
+            json.dump({"app": "DeckyCord", "settings": {"overlay_size": 9999, "overlay_position": "middle", "overlay_names": "yes",
+                                                        "favorite_guilds": [1], "client_secret": "x", "overlay_opacity": 50}}, f)
+        self.assertTrue((await p.import_settings(path))["ok"])
+        self.assertEqual({k: v for k, v in p.settings.items() if v != main.DEFAULT_SETTINGS[k]}, {"overlay_opacity": 50})
 
 
 class ArchFixTests(unittest.IsolatedAsyncioTestCase):

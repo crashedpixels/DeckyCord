@@ -8,9 +8,12 @@ import {
   TextField,
   ToggleField,
 } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { openFilePicker, toaster } from "@decky/api";
 import {
+  exportSettings,
   getSettings,
+  getUserHome,
+  importSettings,
   launchDiscord,
   onStatus,
   reconnect,
@@ -194,6 +197,34 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
 
         <Heading>Voice overlay</Heading>
         <OverlaySettings />
+
+        <Heading>Backup</Heading>
+        <Small>
+          Your DeckyCord settings and favorite servers as a file in your Documents folder. Your Discord connection isn't in it,
+          so a new device still needs the setup above.
+        </Small>
+        <Focusable style={{ display: "flex", gap: "8px", marginTop: "8px" }} flow-children="horizontal">
+          <DialogButton
+            onClick={async () => {
+              const r = await exportSettings();
+              toast(r.path ? `Saved as ${r.path}` : r.error || "Could not save the file.");
+            }}
+          >
+            Save to a file
+          </DialogButton>
+          <DialogButton
+            onClick={async () => {
+              const start = `${await getUserHome()}/Documents`;
+              const picked = await openFilePicker(0, start, true, true, undefined, ["json"]).catch(() => null); // 0: a file
+              if (!picked) return;
+              const r = await importSettings(picked.realpath);
+              if (r.settings) setSettings(r.settings);
+              toast(r.ok ? "Settings loaded." : r.error || "Could not load the file.");
+            }}
+          >
+            Load from a file
+          </DialogButton>
+        </Focusable>
 
         <Heading>Audio (Discord voice settings)</Heading>
         {!vs && <Small>Connect to Discord to change audio settings.</Small>}

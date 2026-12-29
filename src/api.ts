@@ -46,6 +46,11 @@ export const setVoiceSettings = callable<
   ],
   Result
 >("set_voice_settings");
+/** One person's volume for you, up to 200. The same setting as in Discord's right-click menu. */
+export const setUserVoice = callable<[userId: string, changes: { volume?: number; mute?: boolean }], Result>("set_user_voice");
+export const getUserHome = callable<[], string>("get_user_home");
+export const exportSettings = callable<[], Result & { path?: string }>("export_settings");
+export const importSettings = callable<[path: string], Result & { settings?: DeckyCordSettings }>("import_settings");
 export const getOverlay = callable<[], OverlayState>("get_overlay");
 
 export const launchDiscord = callable<[], Result>("launch_discord");

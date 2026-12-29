@@ -6,13 +6,14 @@ DeckyCord does **not** log in to your Discord account or act in place of the Dis
 
 ## Features
 
-- **Voice:** join and leave voice channels, see who's in the channel and who's speaking, and mute or deafen.
+- **Voice:** join and leave voice channels, see who's in the channel and who's speaking, and mute or deafen. Press someone in the call to change how loud they are for you, or mute them just for you. It's Discord's own setting, so Discord remembers it.
 - **Audio:** choose your microphone and output device and set their volumes. These are Discord's own voice settings.
 - **Channel preview:** read a text channel's recent messages, with live updates (read-only). **Reply in Discord** switches the Discord app to that channel so you can type there.
 - **Voice overlay:** who's in the call, who's muted and who's talking, in a corner of the screen, also over games. Set the corner, size and opacity, or show only whoever is talking.
 - **Notifications:** Discord's message notifications appear as Steam toasts, from every server or only the one you have open. **Recent messages** opens the channels and direct messages they came from.
 - **Background Discord:** Discord is started minimized automatically when needed.
 - **Favorite servers:** pin servers to the top of the list.
+- **Backup:** save your settings to a file and load them again. Your Discord connection is never in the file.
 
 ### Limitations (by design of Discord's RPC)
 - No sending messages from the quick menu. Discord's RPC has no command for it, so use **Reply in Discord**.
