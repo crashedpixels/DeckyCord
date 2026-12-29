@@ -19,7 +19,7 @@ fi
 
 rm -rf out DeckyCord-installable.zip
 mkdir -p out/DeckyCord
-cp -r plugin.json package.json main.py dist LICENSE README.md out/DeckyCord/
+cp -r plugin.json package.json main.py discord_keys.py dist LICENSE README.md out/DeckyCord/
 
 if command -v zip >/dev/null 2>&1; then
   (cd out && zip -r ../DeckyCord-installable.zip DeckyCord)

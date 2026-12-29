@@ -47,7 +47,7 @@ jobs:
       - name: Package Decky Loader ZIP
         run: |
           mkdir -p out/DeckyCord
-          cp -r plugin.json package.json main.py dist LICENSE README.md out/DeckyCord/
+          cp -r plugin.json package.json main.py discord_keys.py dist LICENSE README.md out/DeckyCord/
           cd out && zip -r ../DeckyCord-installable.zip DeckyCord
 
       - name: Upload ZIP artifact

@@ -93,7 +93,7 @@ export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
       </div>
       <div style={{ display: "flex", gap: "0.5em" }}>
         <Choice color="#3f7d3a" label={call.error ? "Try again" : "Answer"} hint={works && <>Hold {select} + {a}</>} onClick={() => answer("tapping the popup")} />
-        <Choice color="#a33b47" label="Ignore" hint={works && <>Hold {select} + {b}</>} onClick={ignore} />
+        <Choice color="#a33b47" label="Decline" hint={works && <>Hold {select} + {b}</>} onClick={ignore} />
       </div>
     </div>
   );
@@ -109,7 +109,7 @@ export const CallPanel: FC<{ call: IncomingCall }> = ({ call }) => (
     </PanelSectionRow>
     <PanelSectionRow>
       <ButtonItem layout="below" icon={<FaPhoneSlash color={BAD} />} onClick={ignore}>
-        Ignore
+        Decline
       </ButtonItem>
     </PanelSectionRow>
   </PanelSection>

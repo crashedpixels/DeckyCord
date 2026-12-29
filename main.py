@@ -309,7 +309,6 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "token_expires_at": 0,
     "discord_app": "auto",  # native | flatpak | auto: the native one if there is one
     "auto_launch": True,
-    "discord_start": "normal",  # one of START_MODES
     "notify_messages": True,
     "notify_current_server_only": False,
     "notify_always_dms": False,
@@ -326,16 +325,6 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 # What the menu may read and change. The rest is sign-in, which has its own calls
 MENU_SETTINGS = [key for key in DEFAULT_SETTINGS if key not in (
     "client_id", "client_secret", "redirect_uri", "access_token", "refresh_token", "token_expires_at")]
-# Ways to start Discord. In Game Mode it can leave commands that switch channels unanswered, depending on how it draws its
-# window there. test_start finds the first that works.
-_AWAKE = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"]
-START_MODES: Dict[str, List[str]] = {
-    "normal": ["--start-minimized"],
-    "x11": ["--start-minimized", "--ozone-platform=x11"],
-    "software": ["--start-minimized", "--ozone-platform=x11", "--disable-gpu", *_AWAKE],
-    "window": ["--ozone-platform=x11"],
-    "window-software": ["--ozone-platform=x11", "--disable-gpu", *_AWAKE],
-}
 OVERLAY_POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
 OVERLAY_PEOPLE = 8
 RECENT_CHANNELS = 6
@@ -424,9 +413,7 @@ class Plugin:
     CALL_CHECK = 3.0
     ANSWER_SECONDS = 30.0  # Discord only replies once it has joined. Asking again meanwhile makes it start over
     JOIN_CHECK = 1.0
-    PROBE_SECONDS = 8.0
-    PROBE_PAUSE = 3.0
-    START_SECONDS = 60.0
+    KEYS_SECONDS = 8.0  # for Discord to join after its shortcut
     CALL_TEST_DELAY = 10.0
 
     def _init_state(self) -> None:
@@ -458,8 +445,6 @@ class Plugin:
         self._last_notice = ""
         self._answer_log: List[str] = []
         self._answer_start = 0.0
-        self._start_log: List[str] = []
-        self._start_testing = False
         self._last_buttons = ""
         self._overlay_shown: Optional[Dict[str, Any]] = None
         self._recent: List[Dict[str, Any]] = []  # channels that notified, newest first. Discord has no list of DMs for us
@@ -617,7 +602,7 @@ class Plugin:
         limits = {"overlay_size": (60, 200), "overlay_opacity": (20, 100)}
         if key in limits:
             return limits[key][0] <= value <= limits[key][1]
-        choices = {"overlay_position": OVERLAY_POSITIONS, "discord_app": ("auto", "native", "flatpak"), "discord_start": tuple(START_MODES)}
+        choices = {"overlay_position": OVERLAY_POSITIONS, "discord_app": ("auto", "native", "flatpak")}
         if key in choices:
             return value in choices[key]
         return key != "favorite_guilds" or all(isinstance(g, str) for g in value)
@@ -989,7 +974,7 @@ class Plugin:
             await decky.emit("deckycord_notification", {"title": title, "body": data.get("body") or "", "channel_id": cid})
 
     # Calls. Discord's RPC has no event for a call that rings, but a call posts a message, which notifies. It can join the
-    # call, but not decline it: "ignore" only closes the popup.
+    # call, but leaves that unanswered for direct calls in Game Mode, and it can't decline. Discord's own shortcuts can do both.
 
     def _ring(self, call: Dict[str, Any], delay: float = 0) -> None:
         if self._call_task:
@@ -1053,7 +1038,57 @@ class Plugin:
         await self._end_call(call)
         return {"ok": True}
 
+    async def _press_in_discord(self, what: str) -> bool:
+        """Discord's own shortcut to "answer" or "decline", see discord_keys.py."""
+        python = shutil.which("python3") or "/usr/bin/python3"
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "discord_keys.py")
+        displays, authority = await asyncio.to_thread(self._discord_displays)
+        env = self._discord_env()
+        if authority:
+            env["XAUTHORITY"] = authority
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                python, script, what, *displays, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            try:
+                out, _ = await asyncio.wait_for(proc.communicate(), 5)
+            except asyncio.TimeoutError:
+                proc.kill()
+                raise
+            said = out.decode(errors="replace").strip().splitlines()
+            self._note_answer(f"{what} keys: {said[-1] if said else f'ended with {proc.returncode}'}")
+            return proc.returncode == 0
+        except (OSError, asyncio.TimeoutError) as exc:
+            self._note_answer(f"{what} keys: {exc or 'took too long'}")
+            return False
+
+    @staticmethod
+    def _discord_displays() -> tuple:
+        """The X11 displays to look for Discord on, its own first, and the file that lets us in."""
+        displays, authority = [], None
+        try:
+            pids = subprocess.run(["pgrep", "-x", "Discord"], capture_output=True, text=True, timeout=5).stdout.split()
+        except (OSError, subprocess.SubprocessError):
+            pids = []
+        for pid in pids:
+            try:
+                with open(f"/proc/{pid}/environ", "rb") as f:
+                    env = dict(item.split(b"=", 1) for item in f.read().split(b"\0") if b"=" in item)
+            except OSError:
+                continue
+            displays.append(os.fsdecode(env.get(b"DISPLAY", b"")))
+            if authority is None and os.path.isfile(env.get(b"XAUTHORITY", b"")):  # not a Flatpak's, which is only in there
+                authority = os.fsdecode(env[b"XAUTHORITY"])
+        displays += [f":{os.path.basename(path)[1:]}" for path in sorted(glob.glob("/tmp/.X11-unix/X*"))]
+        return [d for d in dict.fromkeys(displays) if d], authority
+
     async def _join_call(self, channel_id: str) -> bool:
+        if await self._press_in_discord("answer"):
+            end = time.monotonic() + self.KEYS_SECONDS
+            while time.monotonic() < end:
+                await asyncio.sleep(self.JOIN_CHECK)
+                if await self._in_channel(channel_id):
+                    return True
+            self._note_answer("the keys did nothing")
         for navigate in (False, True):
             args = {"channel_id": channel_id, "force": True, "navigate": navigate}
             asked = asyncio.create_task(self._cmd("SELECT_VOICE_CHANNEL", args, timeout=self.ANSWER_SECONDS))
@@ -1087,7 +1122,12 @@ class Plugin:
             decky.logger.info(f"Answering a call: {self._answer_log[-1]}")
 
     async def ignore_call(self) -> Dict[str, Any]:
-        await self._end_call(self._call)
+        call = self._call
+        if call and not call.get("answering"):
+            self._answer_start, self._answer_log = time.monotonic(), [f"{time.strftime('%H:%M')} declining"]
+            await self._end_call(call)
+            if call["channel_id"]:
+                await self._press_in_discord("decline")
         return {"ok": True}
 
     async def test_call(self) -> Dict[str, Any]:
@@ -1096,11 +1136,10 @@ class Plugin:
         self._ring({"channel_id": "", "name": "Test call", "avatar": None}, self.CALL_TEST_DELAY)
         return {"ok": True}
 
-    async def call_report(self) -> Dict[str, Any]:
+    async def call_report(self) -> Dict[str, str]:
         """The last notification and the last answer, to tell why a call did not work. No names or messages."""
         self._init_state()
-        return {"notice": self._last_notice, "answer": "; ".join(self._answer_log), "buttons": self._last_buttons,
-                "start": "; ".join(self._start_log), "testing": self._start_testing}
+        return {"notice": self._last_notice, "answer": "; ".join(self._answer_log), "buttons": self._last_buttons}
 
     async def _wanted(self, channel_id: Optional[str]) -> bool:
         """Whether "only this server" lets a notification through."""
@@ -1177,7 +1216,7 @@ class Plugin:
             return {"ok": True, "data": await self._ipc.command(cmd, args, timeout=timeout)}
         except asyncio.TimeoutError:
             decky.logger.error(f"RPC {cmd} {args} timed out")
-            return {"ok": False, "timeout": True, "error": f"Discord did not answer {cmd} in time."}
+            return {"ok": False, "error": f"Discord did not answer {cmd} in time."}
         except Exception as exc:
             code = getattr(exc, "code", None)
             decky.logger.error(f"RPC {cmd} {args} failed: {exc!r} (code {code})")
@@ -1340,13 +1379,10 @@ class Plugin:
                     env["DISPLAY"] = disp
                     break
             env.setdefault("DISPLAY", ":0")
-        if self.settings["discord_start"] != "normal":
-            env.pop("WAYLAND_DISPLAY", None)  # only X11 then
-        elif not env.get("WAYLAND_DISPLAY"):
-            for wl in ("gamescope-0", "wayland-0"):
-                if os.path.exists(os.path.join(runtime_dir, wl)):
-                    env["WAYLAND_DISPLAY"] = wl
-                    break
+        if (env.get("WAYLAND_DISPLAY") or "").startswith("gamescope"):
+            del env["WAYLAND_DISPLAY"]  # an X11 window in Game Mode: discord_keys.py needs it
+        elif not env.get("WAYLAND_DISPLAY") and os.path.exists(os.path.join(runtime_dir, "wayland-0")):
+            env["WAYLAND_DISPLAY"] = "wayland-0"
         return env
 
     @staticmethod
@@ -1376,9 +1412,9 @@ class Plugin:
         base: Optional[List[str]] = None
         binary = self._native_binary() if choice != "flatpak" else None
         if binary:
-            base = [binary, *START_MODES[self.settings["discord_start"]]]
+            base = [binary, "--start-minimized"]
         elif choice != "native" and self._flatpak_installed():
-            base = ["flatpak", "run", FLATPAK_ID, *START_MODES[self.settings["discord_start"]]]
+            base = ["flatpak", "run", FLATPAK_ID, "--start-minimized"]
         if base and os.geteuid() == 0 and shutil.which("runuser"):
             _, uname, _ = self._get_real_uid_and_user()
             base = ["runuser", "-u", uname, "--", *base]
@@ -1456,105 +1492,6 @@ class Plugin:
             return {"ok": True, "changed": True, "path": path}
         except Exception as exc:
             return {"ok": False, "error": f"Could not update {path}: {exc}"}
-
-    # Finding a way to start Discord in which it reacts to commands that switch channels
-
-    async def test_start(self) -> Dict[str, Any]:
-        self._init_state()
-        if self._start_testing:
-            return {"ok": True}
-        if self._state != "connected":
-            return {"ok": False, "error": "Not connected to Discord."}
-        if self._voice_channel or self._call:
-            return {"ok": False, "error": "Leave the call first. This restarts Discord."}
-        self._start_testing = True
-        self._spawn(self._test_start())
-        return {"ok": True}
-
-    async def _test_start(self) -> None:
-        before = self.settings["discord_start"]
-        found = ""
-        try:
-            game_mode = await asyncio.to_thread(self._in_game_mode)
-            self._start_log = [f"{time.strftime('%H:%M')} in {'Game' if game_mode else 'Desktop'} Mode"]
-            channel = await self._probe_channel()
-            # First as it runs now: that is the Discord that did not react
-            works, what = await self._probe(channel)
-            self._start_log.append(f"now ({before}): {what}")
-            if works:
-                self._start_log.append("nothing to fix")
-                found = before
-                return
-            for mode in START_MODES:
-                self.settings["discord_start"] = mode
-                started = await self._restart_discord()
-                works, what = await self._probe(channel) if started else (False, "Discord didn't come back")
-                self._start_log.append(f"{mode}: {what}")
-                decky.logger.info(f"Start test: {self._start_log[-1]}")
-                if works:
-                    found = mode
-                    self._start_log.append(f"keeping {mode}")
-                    return
-            self._start_log.append("none worked")
-        except Exception as exc:
-            decky.logger.error(f"Start test failed: {exc!r}")
-            self._start_log.append(f"stopped: {exc}")
-        finally:
-            self.settings["discord_start"] = found or before
-            self._save_settings()
-            if not found:
-                await self._restart_discord()
-            self._start_testing = False
-
-    @staticmethod
-    def _in_game_mode() -> bool:
-        try:
-            return subprocess.run(["pgrep", "gamescope"], capture_output=True, timeout=5).returncode == 0
-        except Exception:
-            return False
-
-    async def _probe_channel(self) -> Optional[str]:
-        """A conversation to open in Discord: the last one that notified, else any text channel."""
-        if self._recent:
-            return self._recent[0]["id"]
-        for guild in (await self.get_guilds()).get("guilds", [])[:3]:
-            for channel in (await self.get_channels(guild["id"])).get("channels", []):
-                if not channel["is_voice"]:
-                    return channel["id"]
-        return None
-
-    async def _probe(self, channel: Optional[str]) -> tuple:
-        """Whether Discord reacts, without joining anything: it opens a conversation and leaves a call it isn't in."""
-        said = []
-        for name, cmd, target in (("open", "SELECT_TEXT_CHANNEL", channel), ("leave", "SELECT_VOICE_CHANNEL", None)):
-            if name == "open" and not channel:
-                continue
-            for _ in range(4):  # just after it started Discord may not know its channels yet
-                began = time.monotonic()
-                res = await self._cmd(cmd, {"channel_id": target}, timeout=self.PROBE_SECONDS)
-                if res["ok"] or res.get("timeout"):
-                    break
-                await asyncio.sleep(self.PROBE_PAUSE)
-            said.append(f"{name} " + (f"{time.monotonic() - began:.1f}s" if res["ok"] else "no reply" if res.get("timeout") else res["error"]))
-            if not res["ok"]:
-                return False, ", ".join(said)
-        return True, ", ".join(said)
-
-    async def _restart_discord(self) -> bool:
-        await self.stop_discord()
-        for _ in range(20):
-            if not await asyncio.to_thread(self._discord_process_running) and self._state != "connected":
-                break
-            await asyncio.sleep(0.5)
-        if not (await self.launch_discord())["ok"]:
-            return False
-        end = time.monotonic() + self.START_SECONDS
-        while time.monotonic() < end:
-            if self._state == "connected":
-                await asyncio.sleep(self.PROBE_PAUSE)
-                return self._state == "connected"
-            await asyncio.sleep(0.5)
-        return False
 
     async def stop_discord(self) -> Dict[str, Any]:
         self._init_state()

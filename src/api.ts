@@ -37,9 +37,8 @@ export const joinVoice = callable<[channelId: string], Result>("join_voice");
 export const leaveVoice = callable<[], Result>("leave_voice");
 export const answerCall = callable<[how: string], Result>("answer_call");
 export const ignoreCall = callable<[], Result>("ignore_call");
-export const testStart = callable<[], Result>("test_start");
 export const testCall = callable<[], Result>("test_call");
-export const callReport = callable<[], { notice: string; answer: string; buttons: string; start: string; testing: boolean }>("call_report");
+export const callReport = callable<[], { notice: string; answer: string; buttons: string }>("call_report");
 export const setVoiceSettings = callable<
   [
     changes: {
