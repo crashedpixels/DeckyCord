@@ -1,8 +1,10 @@
 import { FC, useEffect, useState } from "react";
 import { FaMicrophoneSlash, FaVolumeMute } from "react-icons/fa";
+import { toaster } from "@decky/api";
 import { getOverlay, onOverlay } from "../api";
-import { OverGames } from "../composition";
-import type { OverlayState, VoiceParticipant } from "../types";
+import { canShowOverGames, OverGames } from "../composition";
+import type { IncomingCall, OverlayState, VoiceParticipant } from "../types";
+import { CallCard } from "./CallCard";
 
 const CORNERS = {
   "top-left": { top: 0, left: 0, alignItems: "flex-start" },
@@ -73,6 +75,12 @@ const People: FC<{ state: OverlayState; people: VoiceParticipant[] }> = ({ state
   );
 };
 
+const Call: FC<{ state: OverlayState; call: IncomingCall }> = ({ state, call }) => (
+  <div style={{ position: "fixed", zIndex: 7000, pointerEvents: "none", padding: "0.9em", fontSize: `${(14 * state.look.size) / 100}px`, ...(CORNERS[state.look.position] ?? CORNERS["top-left"]) }}>
+    <CallCard key={call.channel_id} call={call} />
+  </div>
+);
+
 /** Who is in the call and who is talking, in a corner of the screen, also over games. */
 export const VoiceOverlay: FC = () => {
   const [state, setState] = useState<OverlayState | null>(null);
@@ -87,8 +95,19 @@ export const VoiceOverlay: FC = () => {
       .catch(() => {});
     return stop;
   }, []);
-  if (!state || state.people.length === 0) return null; // asking Steam to draw over a game costs the game a little
+  const calling = state?.call?.name;
+  useEffect(() => {
+    if (calling && !canShowOverGames()) toaster.toast({ title: `${calling} is calling`, body: "Answer in the DeckyCord menu" });
+  }, [calling]);
+  if (!state || (!state.call && state.people.length === 0)) return null; // asking Steam to draw over a game costs the game a little
   const em = (14 * state.look.size) / 100;
+  if (state.call) {
+    return (
+      <OverGames box={{ width: 21 * em, height: 12 * em, corner: state.look.position }}>
+        <Call state={state} call={state.call} />
+      </OverGames>
+    );
+  }
   // Room for the eight people main.py sends at most, the "+3" line and the widest name
   return (
     <OverGames box={{ width: 20 * em, height: 28 * em, corner: state.look.position }}>

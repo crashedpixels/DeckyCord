@@ -1,0 +1,33 @@
+import { FC, useEffect, useState } from "react";
+import { ButtonItem, Field, ToggleField } from "@decky/ui";
+import { lastNotice, testCall } from "../api";
+
+export const CallSettings: FC<{ on: boolean; onChange: (on: boolean) => void }> = ({ on, onChange }) => {
+  const [testing, setTesting] = useState(false);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    lastNotice().then(setNotice).catch(() => {});
+  }, []);
+  return (
+    <>
+      <ToggleField
+        label="Pop up when someone calls you"
+        description="Direct and group calls, in the voice overlay's corner. Hold View + A to answer or View + B to ignore. Ignoring only closes the popup: Discord doesn't let other apps decline a call."
+        checked={on}
+        onChange={onChange}
+      />
+      <ButtonItem
+        layout="below"
+        disabled={testing}
+        onClick={() => {
+          setTesting(true);
+          testCall().catch(() => {});
+          setTimeout(() => setTesting(false), 10000);
+        }}
+      >
+        {testing ? "Coming up. Go back to your game" : "Show a test call in 10 seconds"}
+      </ButtonItem>
+      <Field label="Last Discord notification" description={notice || "None yet"} focusable />
+    </>
+  );
+};

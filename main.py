@@ -311,6 +311,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "notify_messages": True,
     "notify_current_server_only": False,
     "notify_always_dms": False,
+    "notify_calls": True,
     "current_guild": "",  # the server open in the menu
     "favorite_guilds": [],
     "overlay_enabled": True,
@@ -326,11 +327,15 @@ MENU_SETTINGS = [key for key in DEFAULT_SETTINGS if key not in (
 OVERLAY_POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
 OVERLAY_PEOPLE = 8
 RECENT_CHANNELS = 6
+CALL_MESSAGE = 3  # Discord's message type for "... started a call"
 VOICE_EVENTS = ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")
 
 
 class Plugin:
     MESSAGE_LOAD_DELAY = 0.5
+    CALL_SECONDS = 45.0  # how long a call is offered
+    CALL_CHECK = 3.0
+    CALL_TEST_DELAY = 10.0
 
     def _init_state(self) -> None:
         if getattr(self, "_initialised", False):
@@ -356,6 +361,9 @@ class Plugin:
         self._voice_sub: Optional[str] = None
         self._message_sub: Optional[str] = None
         self._voice_lock = asyncio.Lock()
+        self._call: Optional[Dict[str, Any]] = None  # the call waiting for an answer
+        self._call_task: Optional[asyncio.Task] = None
+        self._last_notice = ""
         self._overlay_shown: Optional[Dict[str, Any]] = None
         self._recent: List[Dict[str, Any]] = []  # channels that notified, newest first. Discord has no list of DMs for us
         self._channel_guilds: Dict[str, Optional[str]] = {}
@@ -380,6 +388,8 @@ class Plugin:
                 await self._conn_task
             except (asyncio.CancelledError, Exception):
                 pass
+        if self._call_task:
+            self._call_task.cancel()
         if self._ipc:
             await self._ipc.close()
         if self._http and not self._http.closed:
@@ -473,7 +483,9 @@ class Plugin:
         self._save_settings()
         if changed.keys() & {"discord_app", "auto_launch"}:
             self._wake.set()
-        await self._emit_overlay()
+        if not self.settings["notify_calls"]:
+            self._call = None
+        await self._emit_status()
         return {"ok": True, "settings": await self.get_settings()}
 
     # Settings as a file. It leaves out the sign-in, so it can be shared and never holds a secret.
@@ -551,6 +563,7 @@ class Plugin:
             "voice_channel": self._voice_channel_payload(),
             "voice_connection": self._voice_connection,
             "recent": self._recent,
+            "call": self._call,
         }
 
     def _voice_channel_payload(self) -> Optional[Dict[str, Any]]:
@@ -588,6 +601,7 @@ class Plugin:
             "people": people[:OVERLAY_PEOPLE],
             "more": max(0, len(people) - OVERLAY_PEOPLE),
             "speaking": speaking,
+            "call": self._call,
             "look": {k: s[f"overlay_{k}"] for k in ("position", "size", "opacity", "names")},
         }
 
@@ -673,6 +687,7 @@ class Plugin:
         if self._ipc:
             await self._ipc.close()
         self._ipc = None
+        self._call = None
         self._voice_channel = None
         self._participants.clear()
         self._speaking.clear()
@@ -853,11 +868,80 @@ class Plugin:
 
     async def _notify(self, data: Dict[str, Any]) -> None:
         cid, title = data.get("channel_id"), data.get("title") or "Discord"
+        message = data.get("message") or {}
+        self._last_notice = f"{time.strftime('%H:%M')}, message type {message.get('type', 'missing')}"
+        decky.logger.info(f"Discord notification at {self._last_notice}")
         if cid:
             self._recent = [{"id": cid, "name": title}, *(r for r in self._recent if r["id"] != cid)][:RECENT_CHANNELS]
             await self._emit_status()
+        if cid and message.get("type") == CALL_MESSAGE and self.settings["notify_calls"]:
+            author = message.get("author") or {}
+            uid, avatar = author.get("id"), author.get("avatar")
+            if self._voice_channel and self._voice_channel["id"] == cid:
+                return  # already in it
+            self._ring({
+                "channel_id": cid,
+                "name": data.get("title") or _display_name(author, message.get("nick")),
+                "avatar": f"https://cdn.discordapp.com/avatars/{uid}/{avatar}.png?size=64" if uid and avatar else None,
+            })
+            return
         if self.settings["notify_messages"] and await self._wanted(cid):
             await decky.emit("deckycord_notification", {"title": title, "body": data.get("body") or "", "channel_id": cid})
+
+    # Calls. Discord's RPC has no event for a call that rings, but a call posts a message, which notifies. It can join the
+    # call, but not decline it: "ignore" only closes the popup.
+
+    def _ring(self, call: Dict[str, Any], delay: float = 0) -> None:
+        if self._call_task:
+            self._call_task.cancel()
+        self._call_task = asyncio.create_task(self._offer_call(call, delay))
+
+    async def _offer_call(self, call: Dict[str, Any], delay: float) -> None:
+        await asyncio.sleep(delay)
+        self._call = call
+        await self._emit_status()
+        end, someone = time.monotonic() + self.CALL_SECONDS, False
+        while self._call is call and time.monotonic() < end:
+            await asyncio.sleep(self.CALL_CHECK)
+            if self._call is not call or not call["channel_id"]:
+                continue
+            res = await self._cmd("GET_CHANNEL", {"channel_id": call["channel_id"]}, timeout=5.0)
+            people = bool(res["ok"] and (res["data"] or {}).get("voice_states"))
+            if res["ok"] and someone and not people:
+                break  # the caller gave up. Only believed if Discord had listed them before
+            someone = someone or people
+        await self._end_call(call)
+
+    async def _end_call(self, call: Optional[Dict[str, Any]]) -> None:
+        if call and self._call is call:
+            self._call = None
+            await self._emit_status()
+
+    async def answer_call(self) -> Dict[str, Any]:
+        call = self._call
+        if not call:
+            return {"ok": False, "error": "The call is already over."}
+        if call["channel_id"]:
+            res = await self.join_voice(call["channel_id"])
+            if not res["ok"]:
+                return res
+        await self._end_call(call)
+        return {"ok": True}
+
+    async def ignore_call(self) -> Dict[str, Any]:
+        await self._end_call(self._call)
+        return {"ok": True}
+
+    async def test_call(self) -> Dict[str, Any]:
+        """A pretend call after a moment, so there is time to go back to a game."""
+        self._init_state()
+        self._ring({"channel_id": "", "name": "Test call", "avatar": None}, self.CALL_TEST_DELAY)
+        return {"ok": True}
+
+    async def last_notice(self) -> str:
+        """When Discord last sent a notification and its kind, to tell why a call did not show."""
+        self._init_state()
+        return self._last_notice
 
     async def _wanted(self, channel_id: Optional[str]) -> bool:
         """Whether "only this server" lets a notification through."""
@@ -914,6 +998,8 @@ class Plugin:
                 "name": channel.get("name") or "Voice",
                 "guild_id": channel.get("guild_id"),
             }
+            if self._call and self._call["channel_id"] == new_id:
+                self._call = None  # answered, here or in Discord
             for vs in channel.get("voice_states") or []:
                 p = normalize_participant(vs)
                 if p["user_id"]:

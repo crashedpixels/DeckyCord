@@ -35,6 +35,10 @@ export const showInDiscord = callable<[channelId: string], Result>("show_in_disc
 
 export const joinVoice = callable<[channelId: string], Result>("join_voice");
 export const leaveVoice = callable<[], Result>("leave_voice");
+export const answerCall = callable<[], Result>("answer_call");
+export const ignoreCall = callable<[], Result>("ignore_call");
+export const testCall = callable<[], Result>("test_call");
+export const lastNotice = callable<[], string>("last_notice");
 export const setVoiceSettings = callable<
   [
     changes: {

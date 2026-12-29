@@ -51,6 +51,13 @@ export interface VoiceChannel {
   participants: VoiceParticipant[];
 }
 
+/** A direct or group call waiting for an answer. */
+export interface IncomingCall {
+  channel_id: string; // empty for a test
+  name: string;
+  avatar: string | null;
+}
+
 export interface DeckyCordStatus {
   state: ConnectionState;
   message: string;
@@ -60,6 +67,7 @@ export interface DeckyCordStatus {
   voice_connection: string | null;
   /** Channels and direct messages that sent a notification, newest first. */
   recent: { id: string; name: string }[];
+  call: IncomingCall | null;
 }
 
 export interface DiscordGuild {
@@ -96,6 +104,7 @@ export interface DeckyCordSettings {
   notify_messages: boolean;
   notify_current_server_only: boolean;
   notify_always_dms: boolean;
+  notify_calls: boolean;
   current_guild: string;
   favorite_guilds: string[];
   overlay_enabled: boolean;
@@ -112,6 +121,7 @@ export interface OverlayState {
   people: VoiceParticipant[]; // empty while there is nothing to show
   more: number; // how many did not fit
   speaking: string[];
+  call: IncomingCall | null;
   look: { position: OverlayPosition; size: number; opacity: number; names: boolean };
 }
 

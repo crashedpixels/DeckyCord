@@ -53,6 +53,7 @@ class FakeDiscord:
         self.subs = []
         self.writer = None
         self.voice_channel = None
+        self.dm_people = None  # who is in the direct call
         self.authorize_calls = 0
         self.deny = False
         self.needs_select = False  # simulate: messages only after the client views the channel
@@ -133,6 +134,8 @@ class FakeDiscord:
             return {"channels": [{"id": "c1", "name": "general", "type": 0},
                                  {"id": "c2", "name": "Lounge", "type": 2},
                                  {"id": "c3", "name": "Stuff", "type": 4}]}, None
+        if cmd == "GET_CHANNEL" and args["channel_id"] == "dm" and self.dm_people is not None:
+            return {"id": "dm", "name": "", "type": 1, "voice_states": self.dm_people}, None
         if cmd == "GET_CHANNEL" and self.needs_select and self.selected_text != args["channel_id"]:
             return {"id": args["channel_id"], "name": "general", "messages": []}, None
         if cmd == "GET_CHANNEL":
@@ -331,6 +334,78 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.discord.dispatch("NOTIFICATION_CREATE", {"title": "friend", "body": "yo", "channel_id": "c1"})
         await asyncio.sleep(0.1)
         self.assertIn(("deckycord_notification", {"title": "friend", "body": "yo", "channel_id": "c1"}), _events)
+
+    async def _called(self, **message):
+        self.p.CALL_CHECK = 0.05
+        _events.clear()
+        self.discord.dispatch("NOTIFICATION_CREATE", {"title": "Friend", "body": "Friend started a call.", "channel_id": "dm", "message": {
+            "type": 3, "author": {"id": "u2", "username": "friend", "avatar": "abc"}, **message}})
+        await asyncio.sleep(0.1)
+        return self.p._call
+
+    def _overlay_call(self):
+        return [e[1] for e in _events if e[0] == "deckycord_overlay"][-1]["call"]
+
+    async def test_answering_a_call(self):
+        await self._connect()
+        call = await self._called()
+        self.assertEqual((call["channel_id"], call["name"]), ("dm", "Friend"))
+        self.assertIn("/u2/abc.png", call["avatar"])
+        self.assertEqual(self._overlay_call(), call)
+        self.assertFalse(any(e[0] == "deckycord_notification" for e in _events))  # the popup says it
+        self.assertTrue((await self.p.answer_call())["ok"])
+        self.assertEqual(self.discord.voice_channel, "dm")
+        self.assertIsNone(self._overlay_call())
+        self.assertFalse((await self.p.answer_call())["ok"])
+        self.assertIsNone(await self._called())  # already in it
+
+    async def test_ignoring_a_call_does_not_join(self):
+        await self._connect()
+        await self._called()
+        await self.p.ignore_call()
+        self.assertIsNone(self._overlay_call())
+        self.assertNotIn("SELECT_VOICE_CHANNEL", self.discord.commands)
+
+    async def test_a_call_ends_by_itself(self):
+        await self._connect()
+        self.discord.dm_people = [VOICE_STATE]
+        self.assertTrue(await self._called())
+        self.discord.dm_people = []  # the caller hung up
+        await asyncio.sleep(0.2)
+        self.assertIsNone(self.p._call)
+        self.assertTrue(await self._called())  # Discord never lists anyone: not taken for hanging up
+        await asyncio.sleep(0.2)
+        self.assertTrue(self.p._call)
+        self.p.CALL_SECONDS = 0.1
+        await self._called()
+        await asyncio.sleep(0.2)
+        self.assertIsNone(self.p._call)
+
+    async def test_call_answered_in_discord(self):
+        await self._connect()
+        self.assertTrue(await self._called())
+        self.discord.voice_channel = "dm"
+        self.discord.dispatch("VOICE_CHANNEL_SELECT", {"channel_id": "dm"})
+        await asyncio.sleep(0.2)
+        self.assertIsNone(self.p._call)
+
+    async def test_calls_off_and_ordinary_messages(self):
+        await self._connect()
+        self.assertIsNone(await self._called(type=0))
+        self.assertTrue(await self._called())
+        await self.p.update_settings({"notify_calls": False})
+        self.assertIsNone(self.p._call)
+        self.assertIsNone(await self._called())
+        self.assertTrue(any(e[0] == "deckycord_notification" for e in _events))  # a toast, as before
+
+    async def test_pretend_call(self):
+        await self._connect()
+        self.p.CALL_TEST_DELAY = 0
+        await self.p.test_call()
+        await asyncio.sleep(0.05)
+        self.assertEqual(self.p._call["name"], "Test call")
+        self.assertTrue((await self.p.answer_call())["ok"])
+        self.assertNotIn("SELECT_VOICE_CHANNEL", self.discord.commands)
 
     async def test_reconnects_when_discord_restarts(self):
         await self._connect()

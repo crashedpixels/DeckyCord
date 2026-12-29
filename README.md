@@ -9,6 +9,7 @@ DeckyCord does **not** log in to your Discord account or act in place of the Dis
 - **Voice:** join and leave voice channels, see who's in the channel and who's speaking, and mute or deafen. Press someone in the call to change how loud they are for you, or mute them just for you. It's Discord's own setting, so Discord remembers it.
 - **Audio:** choose your microphone and output device and set their volumes. These are Discord's own voice settings.
 - **Channel preview:** read a text channel's recent messages, with live updates (read-only). **Reply in Discord** switches the Discord app to that channel so you can type there.
+- **Calls:** a popup when someone calls you directly or in a group, also over games. Hold **View + A** to answer or **View + B** to ignore, or use the buttons at the top of the menu.
 - **Voice overlay:** who's in the call, who's muted and who's talking, in a corner of the screen, also over games. Set the corner, size and opacity, or show only whoever is talking.
 - **Notifications:** Discord's message notifications appear as Steam toasts, from every server or only the one you have open. **Recent messages** opens the channels and direct messages they came from.
 - **Background Discord:** Discord is started minimized automatically when needed.
@@ -17,6 +18,7 @@ DeckyCord does **not** log in to your Discord account or act in place of the Dis
 
 ### Limitations (by design of Discord's RPC)
 - No sending messages from the quick menu. Discord's RPC has no command for it, so use **Reply in Discord**.
+- No declining calls, and no event for them either. DeckyCord goes by the "started a call" message, so a call shows only if Discord would notify you about it (not in Do Not Disturb, for example). **Ignore** only closes the popup, and the caller keeps ringing until they give up.
 - Discord treats RPC as a private beta. Apps can use it for their own developers and testers. That's why each user connects DeckyCord with their own free Discord application (below).
 
 ## Setup
@@ -64,6 +66,8 @@ main.py                     # Backend: Discord process management + local RPC cl
 src/index.tsx               # Quick Access Menu panel
 src/components/VoicePanel.tsx     # Mute, deafen and who is in the call
 src/components/VoiceOverlay.tsx   # Who is in the call, on top of everything
+src/components/CallCard.tsx       # The popup for a call and its buttons
+src/components/CallSettings.tsx
 src/components/OverlaySettings.tsx
 src/composition.tsx         # Lets the overlay show over a running game
 src/components/ChannelModal.tsx   # Read-only channel view

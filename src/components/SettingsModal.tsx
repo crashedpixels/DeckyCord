@@ -25,6 +25,7 @@ import {
   updateSettings,
 } from "../api";
 import type { DeckyCordSettings, DeckyCordStatus } from "../types";
+import { CallSettings } from "./CallSettings";
 import { OverlaySettings } from "./OverlaySettings";
 
 const toast = (body: string) => toaster.toast({ title: "DeckyCord", body });
@@ -194,6 +195,9 @@ export const SettingsModal: FC<{ status: DeckyCordStatus; closeModal?: () => voi
           disabled={!settings?.notify_messages || !settings?.notify_current_server_only}
           onChange={(v) => patch({ notify_always_dms: v })}
         />
+
+        <Heading>Calls</Heading>
+        <CallSettings on={settings?.notify_calls ?? true} onChange={(v) => patch({ notify_calls: v })} />
 
         <Heading>Voice overlay</Heading>
         <OverlaySettings />

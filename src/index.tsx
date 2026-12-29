@@ -3,6 +3,7 @@ import { ButtonItem, DialogButton, Focusable, PanelSection, PanelSectionRow, sho
 import { definePlugin, routerHook, toaster } from "@decky/api";
 import { FaBell, FaCheck, FaChevronDown, FaChevronUp, FaCog, FaDiscord, FaHashtag, FaRegStar, FaServer, FaStar, FaVolumeUp } from "react-icons/fa";
 import { getChannels, getGuilds, getSettings, getStatus, joinVoice, onNotification, onStatus, updateSettings } from "./api";
+import { CallPanel } from "./components/CallCard";
 import { ChannelModal } from "./components/ChannelModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { VoiceOverlay } from "./components/VoiceOverlay";
@@ -21,6 +22,7 @@ const INITIAL: DeckyCordStatus = {
   voice_channel: null,
   voice_connection: null,
   recent: [],
+  call: null,
 };
 
 /** A button that opens and closes the list below it. */
@@ -113,6 +115,7 @@ const Content: FC = () => {
 
   return (
     <>
+      {status.call && <CallPanel call={status.call} />}
       <PanelSection title="Connection">
         <PanelSectionRow>
           <div style={{ fontSize: "13px", padding: "4px 0", overflowWrap: "anywhere", color: connected ? OK : status.state === "error" ? BAD : WARN }}>
