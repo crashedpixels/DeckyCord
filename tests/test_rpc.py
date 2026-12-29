@@ -7,8 +7,10 @@ import json
 import os
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 
@@ -53,7 +55,8 @@ class FakeDiscord:
         self.subs = []
         self.writer = None
         self.voice_channel = None
-        self.join = "ok"  # or "ignored", "refused", "after opening"
+        self.join = "ok"  # or "ignored", "refused", "only with navigate", "asleep"
+        self.awake = lambda: False
         self.dm_people = None  # who is in the direct call
         self.authorize_calls = 0
         self.deny = False
@@ -90,6 +93,8 @@ class FakeDiscord:
                 if op == 2:
                     break
                 self.commands.append(msg["cmd"])
+                if msg["cmd"].startswith("SELECT_") and self.join == "asleep" and not self.awake():
+                    continue
                 data, err = self.reply(msg)
                 out = {"cmd": msg["cmd"], "nonce": msg["nonce"], "data": data}
                 if err:
@@ -128,7 +133,7 @@ class FakeDiscord:
             return {"id": self.voice_channel, "name": "Lounge", "guild_id": "g1", "voice_states": [VOICE_STATE]}, None
         if cmd == "SELECT_VOICE_CHANNEL" and self.join == "refused":
             return None, (4005, "Invalid channel")
-        if cmd == "SELECT_VOICE_CHANNEL" and (self.join == "ignored" or self.join == "after opening" and self.selected_text != args.get("channel_id")):
+        if cmd == "SELECT_VOICE_CHANNEL" and (self.join == "ignored" or self.join == "only with navigate" and not args.get("navigate")):
             return {}, None
         if cmd == "SELECT_VOICE_CHANNEL":
             self.voice_channel = args.get("channel_id")
@@ -366,16 +371,16 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_answering_opens_the_conversation_if_needed(self):
         await self._connect()
-        self.p.ANSWER_SECONDS = 0.5
-        self.discord.join = "after opening"
+        self.p.JOIN_CHECK = 0.02
+        self.discord.join = "only with navigate"
         await self._called()
         self.assertTrue((await self.p.answer_call())["ok"])
         self.assertEqual(self.discord.voice_channel, "dm")
-        self.assertIn("not in the call; open: ok; join: ok, in the call", (await self.p.call_report())["answer"])
+        self.assertIn("from menu; ok, not in the call; ok, in the call", (await self.p.call_report())["answer"])
 
     async def test_a_failed_answer_says_so_and_can_be_repeated(self):
         await self._connect()
-        self.p.ANSWER_SECONDS = 0.1
+        self.p.JOIN_CHECK = 0.02
         for how in ("ignored", "refused"):
             self.discord.join = how
             await self._called()
@@ -387,6 +392,38 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.discord.join = "ok"
         self.assertTrue((await self.p.answer_call())["ok"])
         self.assertIsNone(self._overlay_call())
+
+    async def test_wakes_a_discord_that_does_not_react(self):
+        await self._connect()
+        self.p.SELECT_SECONDS = self.p.WOKEN_SECONDS = 0.2
+        self.p.JOIN_CHECK = self.p.WAKE_DELAY = 0.02
+        self.discord.join = "asleep"
+        self.p._wake_command = lambda: None  # not running as far as we can see: nothing is started
+        await self._called()
+        self.assertFalse((await self.p.answer_call())["ok"])
+        self.assertIn("in time., could not be woken, not in the call", (await self.p.call_report())["answer"])
+        flag = os.path.join(self.tmp, "awake")
+        self.p._wake_command = lambda: ["touch", flag]
+        self.discord.awake = lambda: os.path.exists(flag)
+        self.assertTrue((await self.p.answer_call("held buttons"))["ok"])
+        self.assertIn("from held buttons; ok, woken, in the call", (await self.p.call_report())["answer"])
+        os.unlink(flag)
+        self.assertTrue((await self.p.leave_voice())["ok"])  # everything that switches channels does this
+        self.assertTrue(os.path.exists(flag))
+        self.assertIsNone(self.discord.voice_channel)
+
+    def test_wakes_the_discord_that_runs(self):
+        real = main.subprocess.run, main.shutil.which
+        self.addCleanup(lambda: (setattr(main.subprocess, "run", real[0]), setattr(main.shutil, "which", real[1])))
+        main.shutil.which = lambda name: {"discord": "/usr/bin/discord", "flatpak": "/usr/bin/flatpak"}.get(name)
+        for program, start in (("/app/discord/Discord", ["flatpak", "run", main.FLATPAK_ID]), ("/opt/discord/Discord", ["/usr/bin/discord"])):
+            proc = subprocess.Popen([program, "20"], executable=os.path.realpath(real[1]("sleep")))
+            self.addCleanup(lambda p=proc: (p.kill(), p.wait()))
+            main.subprocess.run = lambda cmd, **k: types.SimpleNamespace(returncode=0, stdout=f"{proc.pid}\n")
+            time.sleep(0.1)
+            self.assertEqual(self.p._wake_command(), [*start, *main.STAY_AWAKE])
+        main.subprocess.run = lambda cmd, **k: types.SimpleNamespace(returncode=1, stdout="")
+        self.assertIsNone(self.p._wake_command())
 
     async def test_ignoring_a_call_does_not_join(self):
         await self._connect()

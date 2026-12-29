@@ -16,8 +16,8 @@ const A = 1 << 7;
 const B = 1 << 5;
 const HOLD_MS = 700;
 
-const answer = () =>
-  answerCall()
+const answer = (how: string) =>
+  answerCall(how)
     .then((res) => !res.ok && toaster.toast({ title: "DeckyCord", body: res.error || "Could not answer." }))
     .catch(() => {});
 const ignore = () => void ignoreCall().catch(() => {});
@@ -71,7 +71,7 @@ const Choice: FC<{ color: string; hint: ReactNode; label: string; onClick: () =>
 
 /** The popup for a call, in the voice overlay's place. */
 export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
-  const { works: steamTells, used } = useHold(answer, ignore);
+  const { works: steamTells, used } = useHold(() => answer("held buttons, told by Steam"), ignore);
   const works = steamTells || call.buttons; // both may notice the same press, which is fine: the second does nothing
   const { select, a, b } = useButtons(used);
   const [broken, setBroken] = useState(false);
@@ -92,7 +92,7 @@ export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
         </div>
       </div>
       <div style={{ display: "flex", gap: "0.5em" }}>
-        <Choice color="#3f7d3a" label={call.error ? "Try again" : "Answer"} hint={works && <>Hold {select} + {a}</>} onClick={answer} />
+        <Choice color="#3f7d3a" label={call.error ? "Try again" : "Answer"} hint={works && <>Hold {select} + {a}</>} onClick={() => answer("tapping the popup")} />
         <Choice color="#a33b47" label="Ignore" hint={works && <>Hold {select} + {b}</>} onClick={ignore} />
       </div>
     </div>
@@ -103,7 +103,7 @@ export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
 export const CallPanel: FC<{ call: IncomingCall }> = ({ call }) => (
   <PanelSection title={`${call.name} is calling`}>
     <PanelSectionRow>
-      <ButtonItem layout="below" icon={<FaPhone color={OK} />} disabled={call.answering} description={call.error} onClick={answer}>
+      <ButtonItem layout="below" icon={<FaPhone color={OK} />} disabled={call.answering} description={call.error} onClick={() => answer("menu")}>
         {call.answering ? "Answering…" : call.error ? "Try again" : "Answer"}
       </ButtonItem>
     </PanelSectionRow>

@@ -17,6 +17,7 @@ import ssl
 import stat
 import struct
 import subprocess
+import threading
 import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional
@@ -332,6 +333,10 @@ CALL_MESSAGE = 3  # Discord's message type for "... started a call"
 VOICE_EVENTS = ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")
 
 
+# Discord starts hidden, and a hidden Discord is slowed down until it hardly reacts to being told to switch channels.
+# These are Chromium's own switches against that.
+STAY_AWAKE = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"]
+
 INPUT_EVENT = struct.Struct("llHHi")  # Linux's input_event: time (two numbers), type, code, value
 KEY_EVENT = 1
 BTN_A, BTN_B, BTN_SELECT = 0x130, 0x131, 0x13A  # by position: the bottom and the right button
@@ -411,7 +416,10 @@ class Plugin:
     MESSAGE_LOAD_DELAY = 0.5
     CALL_SECONDS = 45.0  # how long a call is offered
     CALL_CHECK = 3.0
-    ANSWER_SECONDS = 6.0  # for each way to answer
+    SELECT_SECONDS = 5.0  # for switching channels, before Discord is taken for asleep
+    WOKEN_SECONDS = 10.0
+    WAKE_DELAY = 1.5
+    JOIN_CHECK = 0.6
     CALL_TEST_DELAY = 10.0
 
     def _init_state(self) -> None:
@@ -989,7 +997,7 @@ class Plugin:
     def _on_hold(self, call: Dict[str, Any], answer: bool) -> None:
         self._last_buttons = f"{self._last_buttons.split(',')[0]}, {'answer' if answer else 'ignore'} held"
         if self._call is call:
-            self._spawn(self.answer_call() if answer else self.ignore_call())
+            self._spawn(self.answer_call("held buttons") if answer else self.ignore_call())
 
     async def _wait_for_answer(self, call: Dict[str, Any], buttons: bool) -> None:
         call["buttons"] = buttons  # whether we can tell what is held
@@ -1012,33 +1020,32 @@ class Plugin:
             self._call = None
             await self._emit_status()
 
-    async def answer_call(self) -> Dict[str, Any]:
+    async def answer_call(self, how: str = "menu") -> Dict[str, Any]:
         call = self._call
         if not call:
             return {"ok": False, "error": "The call is already over."}
         if call.get("answering"):
             return {"ok": True}
-        cid, steps = call["channel_id"], []
+        cid, steps = call["channel_id"], [f"from {how}"]
         call.update(answering=True, error=None)
         await self._emit_status()
-        # Discord can accept the command without joining, so each way is checked. The second opens the conversation first
-        for way in ("join", "open and join") if cid else ():
-            if way != "join":
-                res = await self._cmd("SELECT_TEXT_CHANNEL", {"channel_id": cid}, timeout=self.ANSWER_SECONDS)
-                steps.append(f"open: {res.get('error') or 'ok'}")
-            args = {"channel_id": cid, "force": True, **({"navigate": True} if way != "join" else {})}
-            res = await self._cmd("SELECT_VOICE_CHANNEL", args, timeout=self.ANSWER_SECONDS)
-            joined = await self._in_channel(cid)
-            steps.append(f"join: {res.get('error') or 'ok'}, {'in the call' if joined else 'not in the call'}")
+        # Discord can accept the command without joining, so that is checked. The second try opens the conversation first
+        joined = not cid
+        for navigate in (False, True):
             if joined:
                 break
-        else:
-            if cid:
-                self._note_answer(steps)
-                call.update(answering=False, error="Discord didn't join the call")
-                await self._emit_status()
-                return {"ok": False, "error": "Discord didn't join the call. The Calls settings say what it answered."}
-        self._note_answer(steps or ["test call"])
+            res = await self._select("SELECT_VOICE_CHANNEL", {"channel_id": cid, "force": True, "navigate": navigate})
+            joined = await self._in_channel(cid)
+            woken = {True: ", woken", False: ", could not be woken"}.get(res.get("woken"), "")
+            steps.append(f"{res.get('error') or 'ok'}{woken}, {'in the call' if joined else 'not in the call'}")
+            if res.get("timeout"):
+                break  # it won't do better a second time
+        if not joined:
+            self._note_answer(steps)
+            call.update(answering=False, error="Discord didn't join the call")
+            await self._emit_status()
+            return {"ok": False, "error": "Discord didn't join the call. The Calls settings say what it answered."}
+        self._note_answer(steps if cid else [*steps, "test call"])
         await self._end_call(call)
         return {"ok": True}
 
@@ -1051,7 +1058,7 @@ class Plugin:
             await self._refresh_voice_channel()
             if self._voice_channel and self._voice_channel["id"] == channel_id:
                 return True
-            await asyncio.sleep(self.ANSWER_SECONDS / 10)
+            await asyncio.sleep(self.JOIN_CHECK)
         return False
 
     async def ignore_call(self) -> Dict[str, Any]:
@@ -1144,7 +1151,7 @@ class Plugin:
             return {"ok": True, "data": await self._ipc.command(cmd, args, timeout=timeout)}
         except asyncio.TimeoutError:
             decky.logger.error(f"RPC {cmd} {args} timed out")
-            return {"ok": False, "error": f"Discord did not answer {cmd} in time."}
+            return {"ok": False, "timeout": True, "error": f"Discord did not answer {cmd} in time."}
         except Exception as exc:
             code = getattr(exc, "code", None)
             decky.logger.error(f"RPC {cmd} {args} failed: {exc!r} (code {code})")
@@ -1195,7 +1202,7 @@ class Plugin:
             # The client only returns messages it has loaded. Switch the
             # (hidden) Discord window to the channel so it fetches them.
             decky.logger.info(f"GET_CHANNEL {channel_id}: no cached messages, selecting channel")
-            if (await self._cmd("SELECT_TEXT_CHANNEL", {"channel_id": channel_id}))["ok"]:
+            if (await self._select("SELECT_TEXT_CHANNEL", {"channel_id": channel_id}))["ok"]:
                 for _ in range(6):
                     await asyncio.sleep(self.MESSAGE_LOAD_DELAY)
                     again = await self._cmd("GET_CHANNEL", {"channel_id": channel_id})
@@ -1218,18 +1225,54 @@ class Plugin:
                     pass
         return {"ok": True}
 
+    async def _select(self, cmd: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        """Switch channels, and wake Discord if it does not react."""
+        res = await self._cmd(cmd, args, timeout=self.SELECT_SECONDS)
+        if res.get("timeout"):
+            woken = await self._wake_discord()
+            if woken:
+                res = await self._cmd(cmd, args, timeout=self.WOKEN_SECONDS)
+            res["woken"] = woken
+        return res
+
+    async def _wake_discord(self) -> bool:
+        """Start Discord again while it runs, which brings up the window of the one that runs."""
+        cmd = await asyncio.to_thread(self._wake_command)
+        if not cmd:
+            return False
+        decky.logger.info("Discord does not react. Bringing up its window")
+        try:
+            proc = subprocess.Popen(cmd, env=self._discord_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as exc:
+            decky.logger.error(f"Could not wake Discord: {exc}")
+            return False
+        threading.Thread(target=proc.wait, daemon=True).start()  # it ends once it has told the other one
+        await asyncio.sleep(self.WAKE_DELAY)
+        return True
+
+    def _wake_command(self) -> Optional[List[str]]:
+        """Of the Discord that runs, native or Flatpak: the other one would start a second Discord."""
+        try:
+            pids = subprocess.run(["pgrep", "-o", "-x", "Discord"], capture_output=True, text=True, timeout=5).stdout.split()
+            with open(f"/proc/{pids[0]}/cmdline", encoding="utf-8", errors="replace") as f:
+                flatpak = f.read().startswith("/app/")
+        except (OSError, IndexError, subprocess.SubprocessError):
+            return None
+        cmd = self._discord_command("flatpak" if flatpak else "native")
+        return [part for part in cmd if part != "--start-minimized"] if cmd else None
+
     async def show_in_discord(self, channel_id: str) -> Dict[str, Any]:
         """Switch the Discord client to this channel so the user can reply there."""
-        return await self._cmd("SELECT_TEXT_CHANNEL", {"channel_id": str(channel_id)})
+        return await self._select("SELECT_TEXT_CHANNEL", {"channel_id": str(channel_id)})
 
     async def join_voice(self, channel_id: str) -> Dict[str, Any]:
-        res = await self._cmd("SELECT_VOICE_CHANNEL", {"channel_id": str(channel_id), "force": True})
+        res = await self._select("SELECT_VOICE_CHANNEL", {"channel_id": str(channel_id), "force": True})
         if res["ok"]:
             await self._refresh_voice_channel()
         return res
 
     async def leave_voice(self) -> Dict[str, Any]:
-        res = await self._cmd("SELECT_VOICE_CHANNEL", {"channel_id": None})
+        res = await self._select("SELECT_VOICE_CHANNEL", {"channel_id": None})
         if res["ok"]:
             await self._refresh_voice_channel()
         return res
@@ -1336,14 +1379,14 @@ class Plugin:
                 return path
         return None
 
-    def _discord_command(self) -> Optional[List[str]]:
-        choice = self.settings["discord_app"]
+    def _discord_command(self, choice: str = "") -> Optional[List[str]]:
+        choice = choice or self.settings["discord_app"]
         base: Optional[List[str]] = None
         binary = self._native_binary() if choice != "flatpak" else None
         if binary:
-            base = [binary, "--start-minimized"]
+            base = [binary, "--start-minimized", *STAY_AWAKE]
         elif choice != "native" and self._flatpak_installed():
-            base = ["flatpak", "run", FLATPAK_ID, "--start-minimized"]
+            base = ["flatpak", "run", FLATPAK_ID, "--start-minimized", *STAY_AWAKE]
         if base and os.geteuid() == 0 and shutil.which("runuser"):
             _, uname, _ = self._get_real_uid_and_user()
             base = ["runuser", "-u", uname, "--", *base]
