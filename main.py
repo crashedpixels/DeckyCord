@@ -323,6 +323,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 # What the menu may read and change. The rest is sign-in, which has its own calls
 MENU_SETTINGS = [key for key in DEFAULT_SETTINGS if key not in (
     "client_id", "client_secret", "redirect_uri", "access_token", "refresh_token", "token_expires_at")]
+OVERLAY_POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
 OVERLAY_PEOPLE = 8
 RECENT_CHANNELS = 6
 VOICE_EVENTS = ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")
@@ -474,6 +475,49 @@ class Plugin:
             self._wake.set()
         await self._emit_overlay()
         return {"ok": True, "settings": await self.get_settings()}
+
+    # Settings as a file. It leaves out the sign-in, so it can be shared and never holds a secret.
+
+    async def export_settings(self) -> Dict[str, Any]:
+        self._init_state()
+        folder = os.path.join(self._user_home(), "Documents")
+        path = os.path.join(folder, f"DeckyCord-settings-{time.strftime('%Y-%m-%d')}.json")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"app": "DeckyCord", "settings": {k: self.settings[k] for k in MENU_SETTINGS}}, f, indent=2)
+        except OSError as exc:
+            return {"ok": False, "error": f"The file couldn't be saved: {exc.strerror}"}
+        return {"ok": True, "path": path}
+
+    async def import_settings(self, path: str) -> Dict[str, Any]:
+        try:
+            with open(str(path), "r", encoding="utf-8") as f:
+                data = json.loads(f.read(1_000_000))
+        except (OSError, ValueError):
+            return {"ok": False, "error": "That file couldn't be read."}
+        saved = data.get("settings") if isinstance(data, dict) and data.get("app") == "DeckyCord" else None
+        if not isinstance(saved, dict):
+            return {"ok": False, "error": "That isn't a DeckyCord settings file."}
+        return await self.update_settings({k: v for k, v in saved.items() if self._usable(k, v)})
+
+    @staticmethod
+    def _usable(key: str, value: Any) -> bool:
+        if key not in MENU_SETTINGS or type(value) is not type(DEFAULT_SETTINGS[key]):
+            return False
+        limits = {"overlay_size": (60, 200), "overlay_opacity": (20, 100)}
+        if key in limits:
+            return limits[key][0] <= value <= limits[key][1]
+        choices = {"overlay_position": OVERLAY_POSITIONS, "discord_app": ("auto", "native", "flatpak")}
+        if key in choices:
+            return value in choices[key]
+        return key != "favorite_guilds" or all(isinstance(g, str) for g in value)
+
+    def _user_home(self) -> str:
+        return getattr(decky, "DECKY_USER_HOME", None) or self._get_real_uid_and_user()[2]
+
+    async def get_user_home(self) -> str:
+        return self._user_home()
 
     def _clear_tokens(self) -> None:
         self.settings.update({"access_token": "", "refresh_token": "", "token_expires_at": 0})
@@ -996,6 +1040,23 @@ class Plugin:
         res = await self._cmd("SET_VOICE_SETTINGS", args)
         if res["ok"] and res.get("data"):
             self._voice_settings = normalize_voice_settings(res["data"])
+            await self._emit_status()
+        return res
+
+    async def set_user_voice(self, user_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
+        """How loud one person is for you. This is Discord's own setting, the same as in its right-click menu."""
+        args: Dict[str, Any] = {"user_id": str(user_id)}
+        if "volume" in changes:
+            args["volume"] = max(0, min(200, int(changes["volume"])))
+        if "mute" in changes:
+            args["mute"] = bool(changes["mute"])
+        res = await self._cmd("SET_USER_VOICE_SETTINGS", args)
+        person = self._participants.get(args["user_id"])
+        if res["ok"] and person:
+            if "volume" in args:
+                person["volume"] = args["volume"]
+            if "mute" in args:
+                person["local_mute"] = args["mute"]
             await self._emit_status()
         return res
 
