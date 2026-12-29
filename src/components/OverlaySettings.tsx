@@ -1,7 +1,7 @@
 import { FC, useEffect, useState } from "react";
-import { DropdownItem, SliderField, ToggleField } from "@decky/ui";
+import { DropdownItem, Field, SliderField, ToggleField } from "@decky/ui";
 import { getSettings, updateSettings } from "../api";
-import { canShowOverGames } from "../composition";
+import { canShowOverGames, lastTimeInGame } from "../composition";
 import type { DeckyCordSettings, OverlayPosition } from "../types";
 
 const POSITIONS: { data: OverlayPosition; label: string }[] = [
@@ -28,7 +28,7 @@ export const OverlaySettings: FC = () => {
         <ToggleField
           label="Show who's in the call"
           description={
-            canShowOverGames
+            canShowOverGames()
               ? "In a corner of the screen while you're in a voice channel, also over games"
               : "This version of Steam doesn't let DeckyCord draw over games, so it only shows in Steam itself"
           }
@@ -52,6 +52,7 @@ export const OverlaySettings: FC = () => {
           disabled={off}
           onChange={(val) => save({ overlay_speaking_only: val })}
         />
+        <Field label="Last time in a game" description={lastTimeInGame() ?? "Not seen yet. Be in a call, play for about 10 seconds with Steam's menus closed, then look here again."} focusable />
     </>
   );
 };
