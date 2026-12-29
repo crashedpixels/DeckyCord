@@ -90,7 +90,7 @@ class FakeDiscord:
                 if op == 2:
                     break
                 self.commands.append(msg["cmd"])
-                if msg["cmd"] == "SELECT_VOICE_CHANNEL" and self.join == "silent":
+                if msg["cmd"].startswith("SELECT_") and self.join == "silent":
                     continue
                 data, err = self.reply(msg)
                 out = {"cmd": msg["cmd"], "nonce": msg["nonce"], "data": data}
@@ -418,6 +418,50 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.2)
         self.assertRegex((await self.p.call_report())["answer"], "in time.; 0s not in the call; .s lost the connection to Discord")
 
+    async def _start_test(self, works_with):
+        await self._connect()
+        self.p.PROBE_SECONDS, self.p.PROBE_PAUSE, self.p.START_SECONDS = 0.1, 0.01, 5
+        self.discord.join = "silent"
+        self.p._discord_process_running = lambda: False
+        self.p._in_game_mode = lambda: True
+        started = []
+
+        async def stop():
+            self.p._user_stopped = True
+            self.discord.writer.close()
+            return {"ok": True}
+
+        async def launch():
+            mode = self.p.settings["discord_start"]
+            started.append(mode)
+            self.discord.join = "ok" if mode == works_with else "silent"
+            self.p._wake.set()
+            return {"ok": True}
+        self.p.stop_discord, self.p.launch_discord = stop, launch
+        self.assertTrue((await self.p.test_start())["ok"])
+        for _ in range(600):
+            if not self.p._start_testing:
+                break
+            await asyncio.sleep(0.05)
+        self.assertFalse(self.p._start_testing)
+        return started, (await self.p.call_report())["start"]
+
+    async def test_finding_a_start_that_works(self):
+        started, report = await self._start_test("x11")
+        self.assertEqual(started, ["normal", "x11"])
+        self.assertRegex(report, r"in Game Mode; now \(normal\): open no reply; normal: open no reply; x11: open 0.0s, leave 0.0s; keeping x11$")
+        with open(self.p.settings_path) as f:
+            self.assertEqual(json.load(f)["discord_start"], "x11")
+
+    async def test_nothing_to_fix_does_not_restart(self):
+        await self._connect()
+        self.p.launch_discord = self.p.stop_discord = None
+        await self.p._test_start()
+        self.assertIn("nothing to fix", (await self.p.call_report())["start"])
+        self.discord.voice_channel = "c2"
+        await self.p._refresh_voice_channel()
+        self.assertFalse((await self.p.test_start())["ok"])  # not during a call
+
     async def test_ignoring_a_call_does_not_join(self):
         await self._connect()
         await self._called()
@@ -693,6 +737,10 @@ class ArchFixTests(unittest.IsolatedAsyncioTestCase):
             p._native_binary, p._flatpak_installed = lambda n=native: n, lambda f=flatpak: f
             p.settings["discord_app"] = choice
             command = p._discord_command()
+            p.settings["discord_start"] = "x11"
+            self.assertNotIn("WAYLAND_DISPLAY", p._discord_env())
+            self.assertEqual("--ozone-platform=x11" in (p._discord_command() or []), expected is not None)
+            p.settings["discord_start"] = "normal"
             self.assertEqual(expected in command if expected else command is None, True, (choice, command))
 
 

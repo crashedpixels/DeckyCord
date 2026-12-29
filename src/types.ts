@@ -104,6 +104,7 @@ export interface DeckyCordSettings {
   authorized: boolean;
   discord_app: "auto" | "flatpak" | "native";
   auto_launch: boolean;
+  discord_start: string;
   notify_messages: boolean;
   notify_current_server_only: boolean;
   notify_always_dms: boolean;
