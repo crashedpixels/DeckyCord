@@ -8,6 +8,7 @@ import { ChannelModal } from "./components/ChannelModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { VoiceOverlay } from "./components/VoiceOverlay";
 import { VoicePanel } from "./components/VoicePanel";
+import { watchControllers } from "./controllers";
 import type { DeckyCordStatus, DiscordChannel, DiscordGuild } from "./types";
 
 const OK = "#8fbb57";
@@ -218,6 +219,7 @@ const Content: FC = () => {
 export default definePlugin(() => {
   // Registered for the plugin's lifetime, so toasts show even while the menu is closed
   const stop = onNotification((n) => toaster.toast({ title: n.title, body: n.body || "New message" }));
+  const stopControllers = watchControllers();
   routerHook.addGlobalComponent("DeckyCordOverlay", VoiceOverlay);
   return {
     name: "DeckyCord",
@@ -226,6 +228,7 @@ export default definePlugin(() => {
     icon: <FaDiscord />,
     onDismount() {
       stop();
+      stopControllers();
       routerHook.removeGlobalComponent("DeckyCordOverlay");
     },
   };

@@ -9,7 +9,7 @@ DeckyCord does **not** log in to your Discord account or act in place of the Dis
 - **Voice:** join and leave voice channels, see who's in the channel and who's speaking, and mute or deafen. Press someone in the call to change how loud they are for you, or mute them just for you. It's Discord's own setting, so Discord remembers it.
 - **Audio:** choose your microphone and output device and set their volumes. These are Discord's own voice settings.
 - **Channel preview:** read a text channel's recent messages, with live updates (read-only). **Reply in Discord** switches the Discord app to that channel so you can type there.
-- **Calls:** a popup when someone calls you directly or in a group, also over games. Hold **View + A** to answer or **View + B** to ignore, or use the buttons at the top of the menu.
+- **Calls:** a popup when someone calls you directly or in a group, also over games. Hold **Select + A** to answer or **Select + B** to ignore (the popup shows them as they are on your controller), or use the buttons at the top of the menu.
 - **Voice overlay:** who's in the call, who's muted and who's talking, in a corner of the screen, also over games. Set the corner, size and opacity, or show only whoever is talking.
 - **Notifications:** Discord's message notifications appear as Steam toasts, from every server or only the one you have open. **Recent messages** opens the channels and direct messages they came from.
 - **Background Discord:** Discord is started minimized automatically when needed.
@@ -66,6 +66,7 @@ main.py                     # Backend: Discord process management + local RPC cl
 src/index.tsx               # Quick Access Menu panel
 src/components/VoicePanel.tsx     # Mute, deafen and who is in the call
 src/components/VoiceOverlay.tsx   # Who is in the call, on top of everything
+src/controllers.tsx         # Button symbols for the controller in use
 src/components/CallCard.tsx       # The popup for a call and its buttons
 src/components/CallSettings.tsx
 src/components/OverlaySettings.tsx

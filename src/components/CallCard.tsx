@@ -1,8 +1,9 @@
-import { FC, useEffect, useRef, useState } from "react";
+import { FC, ReactNode, useEffect, useRef, useState } from "react";
 import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
 import { toaster } from "@decky/api";
 import { FaPhone, FaPhoneSlash } from "react-icons/fa";
 import { answerCall, ignoreCall } from "../api";
+import { useButtons } from "../controllers";
 import type { IncomingCall } from "../types";
 
 const OK = "#8fbb57";
@@ -10,7 +11,7 @@ const BAD = "#ec5f6c";
 
 // The game keeps the controller while the popup is up, so it is answered by holding two buttons that games rarely use together.
 // These are the bits of ulButtons in Steam's controller state.
-const VIEW = 1 << 12;
+const SELECT = 1 << 12;
 const A = 1 << 7;
 const B = 1 << 5;
 const HOLD_MS = 700;
@@ -21,18 +22,22 @@ const answer = () =>
     .catch(() => {});
 const ignore = () => void ignoreCall().catch(() => {});
 
-/** Calls back once each time View + A or View + B has been held long enough, on any controller. */
+/** Calls back once each time Select + A or Select + B has been held long enough, on any controller. */
 function useHold(onAnswer: () => void, onIgnore: () => void) {
   const [works, setWorks] = useState(false);
+  const [used, setUsed] = useState<number>(); // the controller that last pressed something
   const act = useRef({ onAnswer, onIgnore });
   act.current = { onAnswer, onIgnore };
   useEffect(() => {
+    const pressed = new Map<number, number>();
     const held = new Map<number, { combo: number; timer?: ReturnType<typeof setTimeout> }>();
     let listener: { unregister(): void } | undefined;
     try {
       listener = (window as any).SteamClient.Input.RegisterForControllerStateChanges((changes: { unControllerIndex: number; ulButtons: number }[]) => {
         for (const { unControllerIndex: pad, ulButtons: buttons } of changes) {
-          const combo = !(buttons & VIEW) ? 0 : (buttons & (A | B)) === A ? A : (buttons & (A | B)) === B ? B : 0;
+          if (pressed.has(pad) && pressed.get(pad) !== buttons) setUsed(pad); // the first report is only where it stands
+          pressed.set(pad, buttons);
+          const combo = !(buttons & SELECT) ? 0 : (buttons & (A | B)) === A ? A : (buttons & (A | B)) === B ? B : 0;
           const before = held.get(pad);
           if (before?.combo === combo) continue;
           clearTimeout(before?.timer);
@@ -51,10 +56,10 @@ function useHold(onAnswer: () => void, onIgnore: () => void) {
       listener?.unregister();
     };
   }, []);
-  return works;
+  return { works, used };
 }
 
-const Choice: FC<{ color: string; hint: string | null; label: string; onClick: () => void }> = ({ color, hint, label, onClick }) => (
+const Choice: FC<{ color: string; hint: ReactNode; label: string; onClick: () => void }> = ({ color, hint, label, onClick }) => (
   <div
     onClick={onClick}
     style={{ flex: 1, padding: "0.5em 0.6em", borderRadius: "0.4em", background: color, color: "#fff", textAlign: "center", pointerEvents: "auto", cursor: "pointer" }}
@@ -66,7 +71,8 @@ const Choice: FC<{ color: string; hint: string | null; label: string; onClick: (
 
 /** The popup for a call, in the voice overlay's place. */
 export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
-  const works = useHold(answer, ignore);
+  const { works, used } = useHold(answer, ignore);
+  const { select, a, b } = useButtons(used);
   const [broken, setBroken] = useState(false);
   const face = { width: "2.8em", height: "2.8em", borderRadius: "50%", flexShrink: 0 };
   return (
@@ -85,8 +91,8 @@ export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
         </div>
       </div>
       <div style={{ display: "flex", gap: "0.5em" }}>
-        <Choice color="#3f7d3a" label="Answer" hint={works ? "Hold View + A" : null} onClick={answer} />
-        <Choice color="#a33b47" label="Ignore" hint={works ? "Hold View + B" : null} onClick={ignore} />
+        <Choice color="#3f7d3a" label="Answer" hint={works && <>Hold {select} + {a}</>} onClick={answer} />
+        <Choice color="#a33b47" label="Ignore" hint={works && <>Hold {select} + {b}</>} onClick={ignore} />
       </div>
     </div>
   );
