@@ -38,7 +38,7 @@ export const leaveVoice = callable<[], Result>("leave_voice");
 export const answerCall = callable<[], Result>("answer_call");
 export const ignoreCall = callable<[], Result>("ignore_call");
 export const testCall = callable<[], Result>("test_call");
-export const lastNotice = callable<[], string>("last_notice");
+export const callReport = callable<[], { notice: string; answer: string }>("call_report");
 export const setVoiceSettings = callable<
   [
     changes: {

@@ -1,14 +1,14 @@
 import { FC, useEffect, useState } from "react";
 import { ButtonItem, Field, ToggleField } from "@decky/ui";
 import { useButtons } from "../controllers";
-import { lastNotice, testCall } from "../api";
+import { callReport, testCall } from "../api";
 
 export const CallSettings: FC<{ on: boolean; onChange: (on: boolean) => void }> = ({ on, onChange }) => {
   const { select, a, b } = useButtons();
   const [testing, setTesting] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [report, setReport] = useState({ notice: "", answer: "" });
   useEffect(() => {
-    lastNotice().then(setNotice).catch(() => {});
+    callReport().then(setReport).catch(() => {});
   }, []);
   return (
     <>
@@ -34,7 +34,8 @@ export const CallSettings: FC<{ on: boolean; onChange: (on: boolean) => void }> 
       >
         {testing ? "Coming up. Go back to your game" : "Show a test call in 10 seconds"}
       </ButtonItem>
-      <Field label="Last Discord notification" description={notice || "None yet"} focusable />
+      <Field label="Last Discord notification" description={report.notice || "None yet"} focusable />
+      <Field label="Last answered call" description={report.answer || "None yet"} focusable />
     </>
   );
 };

@@ -87,11 +87,11 @@ export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
         )}
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{call.name}</div>
-          <div style={{ color: "#bdc3c7" }}>{works ? "is calling you" : "is calling. Answer in the DeckyCord menu"}</div>
+          <div style={{ color: "#bdc3c7" }}>{call.answering ? "Answering…" : call.error ? <span style={{ color: BAD }}>{call.error}</span> : works ? "is calling you" : "is calling. Answer in the DeckyCord menu"}</div>
         </div>
       </div>
       <div style={{ display: "flex", gap: "0.5em" }}>
-        <Choice color="#3f7d3a" label="Answer" hint={works && <>Hold {select} + {a}</>} onClick={answer} />
+        <Choice color="#3f7d3a" label={call.error ? "Try again" : "Answer"} hint={works && <>Hold {select} + {a}</>} onClick={answer} />
         <Choice color="#a33b47" label="Ignore" hint={works && <>Hold {select} + {b}</>} onClick={ignore} />
       </div>
     </div>
@@ -102,8 +102,8 @@ export const CallCard: FC<{ call: IncomingCall }> = ({ call }) => {
 export const CallPanel: FC<{ call: IncomingCall }> = ({ call }) => (
   <PanelSection title={`${call.name} is calling`}>
     <PanelSectionRow>
-      <ButtonItem layout="below" icon={<FaPhone color={OK} />} onClick={answer}>
-        Answer
+      <ButtonItem layout="below" icon={<FaPhone color={OK} />} disabled={call.answering} description={call.error} onClick={answer}>
+        {call.answering ? "Answering…" : call.error ? "Try again" : "Answer"}
       </ButtonItem>
     </PanelSectionRow>
     <PanelSectionRow>

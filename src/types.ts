@@ -56,6 +56,8 @@ export interface IncomingCall {
   channel_id: string; // empty for a test
   name: string;
   avatar: string | null;
+  answering?: boolean;
+  error?: string | null;
 }
 
 export interface DeckyCordStatus {

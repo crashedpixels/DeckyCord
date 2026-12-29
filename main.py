@@ -335,6 +335,7 @@ class Plugin:
     MESSAGE_LOAD_DELAY = 0.5
     CALL_SECONDS = 45.0  # how long a call is offered
     CALL_CHECK = 3.0
+    ANSWER_SECONDS = 6.0  # for each way to answer
     CALL_TEST_DELAY = 10.0
 
     def _init_state(self) -> None:
@@ -364,6 +365,7 @@ class Plugin:
         self._call: Optional[Dict[str, Any]] = None  # the call waiting for an answer
         self._call_task: Optional[asyncio.Task] = None
         self._last_notice = ""
+        self._last_answer = ""
         self._overlay_shown: Optional[Dict[str, Any]] = None
         self._recent: List[Dict[str, Any]] = []  # channels that notified, newest first. Discord has no list of DMs for us
         self._channel_guilds: Dict[str, Optional[str]] = {}
@@ -563,7 +565,7 @@ class Plugin:
             "voice_channel": self._voice_channel_payload(),
             "voice_connection": self._voice_connection,
             "recent": self._recent,
-            "call": self._call,
+            "call": self._call and dict(self._call),  # a copy: it changes while it is answered
         }
 
     def _voice_channel_payload(self) -> Optional[Dict[str, Any]]:
@@ -601,7 +603,7 @@ class Plugin:
             "people": people[:OVERLAY_PEOPLE],
             "more": max(0, len(people) - OVERLAY_PEOPLE),
             "speaking": speaking,
-            "call": self._call,
+            "call": self._call and dict(self._call),  # a copy: it changes while it is answered
             "look": {k: s[f"overlay_{k}"] for k in ("position", "size", "opacity", "names")},
         }
 
@@ -901,9 +903,9 @@ class Plugin:
         self._call = call
         await self._emit_status()
         end, someone = time.monotonic() + self.CALL_SECONDS, False
-        while self._call is call and time.monotonic() < end:
+        while self._call is call and (time.monotonic() < end or call.get("answering")):
             await asyncio.sleep(self.CALL_CHECK)
-            if self._call is not call or not call["channel_id"]:
+            if self._call is not call or not call["channel_id"] or call.get("answering"):
                 continue
             res = await self._cmd("GET_CHANNEL", {"channel_id": call["channel_id"]}, timeout=5.0)
             people = bool(res["ok"] and (res["data"] or {}).get("voice_states"))
@@ -921,12 +923,43 @@ class Plugin:
         call = self._call
         if not call:
             return {"ok": False, "error": "The call is already over."}
-        if call["channel_id"]:
-            res = await self.join_voice(call["channel_id"])
-            if not res["ok"]:
-                return res
+        if call.get("answering"):
+            return {"ok": True}
+        cid, steps = call["channel_id"], []
+        call.update(answering=True, error=None)
+        await self._emit_status()
+        # Discord can accept the command without joining, so each way is checked. The second opens the conversation first
+        for way in ("join", "open and join") if cid else ():
+            if way != "join":
+                res = await self._cmd("SELECT_TEXT_CHANNEL", {"channel_id": cid}, timeout=self.ANSWER_SECONDS)
+                steps.append(f"open: {res.get('error') or 'ok'}")
+            args = {"channel_id": cid, "force": True, **({"navigate": True} if way != "join" else {})}
+            res = await self._cmd("SELECT_VOICE_CHANNEL", args, timeout=self.ANSWER_SECONDS)
+            joined = await self._in_channel(cid)
+            steps.append(f"join: {res.get('error') or 'ok'}, {'in the call' if joined else 'not in the call'}")
+            if joined:
+                break
+        else:
+            if cid:
+                self._note_answer(steps)
+                call.update(answering=False, error="Discord didn't join the call")
+                await self._emit_status()
+                return {"ok": False, "error": "Discord didn't join the call. The Calls settings say what it answered."}
+        self._note_answer(steps or ["test call"])
         await self._end_call(call)
         return {"ok": True}
+
+    def _note_answer(self, steps: List[str]) -> None:
+        self._last_answer = f"{time.strftime('%H:%M')}, {'; '.join(steps)}"
+        decky.logger.info(f"Answering a call at {self._last_answer}")
+
+    async def _in_channel(self, channel_id: str) -> bool:
+        for _ in range(5):
+            await self._refresh_voice_channel()
+            if self._voice_channel and self._voice_channel["id"] == channel_id:
+                return True
+            await asyncio.sleep(self.ANSWER_SECONDS / 10)
+        return False
 
     async def ignore_call(self) -> Dict[str, Any]:
         await self._end_call(self._call)
@@ -938,10 +971,10 @@ class Plugin:
         self._ring({"channel_id": "", "name": "Test call", "avatar": None}, self.CALL_TEST_DELAY)
         return {"ok": True}
 
-    async def last_notice(self) -> str:
-        """When Discord last sent a notification and its kind, to tell why a call did not show."""
+    async def call_report(self) -> Dict[str, str]:
+        """The last notification and the last answer, to tell why a call did not work. No names or messages."""
         self._init_state()
-        return self._last_notice
+        return {"notice": self._last_notice, "answer": self._last_answer}
 
     async def _wanted(self, channel_id: Optional[str]) -> bool:
         """Whether "only this server" lets a notification through."""

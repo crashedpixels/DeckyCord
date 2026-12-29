@@ -53,6 +53,7 @@ class FakeDiscord:
         self.subs = []
         self.writer = None
         self.voice_channel = None
+        self.join = "ok"  # or "ignored", "refused", "after opening"
         self.dm_people = None  # who is in the direct call
         self.authorize_calls = 0
         self.deny = False
@@ -125,6 +126,10 @@ class FakeDiscord:
             if not self.voice_channel:
                 return None, None
             return {"id": self.voice_channel, "name": "Lounge", "guild_id": "g1", "voice_states": [VOICE_STATE]}, None
+        if cmd == "SELECT_VOICE_CHANNEL" and self.join == "refused":
+            return None, (4005, "Invalid channel")
+        if cmd == "SELECT_VOICE_CHANNEL" and (self.join == "ignored" or self.join == "after opening" and self.selected_text != args.get("channel_id")):
+            return {}, None
         if cmd == "SELECT_VOICE_CHANNEL":
             self.voice_channel = args.get("channel_id")
             return {}, None
@@ -358,6 +363,30 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self._overlay_call())
         self.assertFalse((await self.p.answer_call())["ok"])
         self.assertIsNone(await self._called())  # already in it
+
+    async def test_answering_opens_the_conversation_if_needed(self):
+        await self._connect()
+        self.p.ANSWER_SECONDS = 0.5
+        self.discord.join = "after opening"
+        await self._called()
+        self.assertTrue((await self.p.answer_call())["ok"])
+        self.assertEqual(self.discord.voice_channel, "dm")
+        self.assertIn("not in the call; open: ok; join: ok, in the call", (await self.p.call_report())["answer"])
+
+    async def test_a_failed_answer_says_so_and_can_be_repeated(self):
+        await self._connect()
+        self.p.ANSWER_SECONDS = 0.1
+        for how in ("ignored", "refused"):
+            self.discord.join = how
+            await self._called()
+            self.assertFalse((await self.p.answer_call())["ok"])
+            shown = [e[1]["call"] for e in _events if e[0] == "deckycord_overlay" and e[1]["call"]]
+            self.assertTrue(any(c.get("answering") for c in shown))
+            self.assertIn("didn't join", self._overlay_call()["error"])
+        self.assertIn("Invalid channel (code 4005)", (await self.p.call_report())["answer"])
+        self.discord.join = "ok"
+        self.assertTrue((await self.p.answer_call())["ok"])
+        self.assertIsNone(self._overlay_call())
 
     async def test_ignoring_a_call_does_not_join(self):
         await self._connect()
